@@ -12,3 +12,11 @@ Thumbs.db
 # Local documents
 /2026.acl-long.1559.pdf
 /LM-code_requirements.pdf
+
+# Credentials, dependencies, and experiment artifacts
+.env
+.venv/
+__pycache__/
+*.py[cod]
+/data/
+/outputs/

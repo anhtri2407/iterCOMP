@@ -1,3 +1,55 @@
-# iterCOMP
+# IterCOMP: pipeline thực nghiệm
 
-Paper: [ACL Anthology](https://aclanthology.org/2026.acl-long.1559/)
+Pipeline hỏi đáp multi-hop với nén ngữ cảnh theo IterCOMP, dùng Gemini API làm controller và reader, và BGE-M3 để xếp hạng bằng chứng. Tham khảo [paper IterCOMP](https://aclanthology.org/2026.acl-long.1559/).
+
+## Chuẩn bị
+
+Cần `uv`, Python 3.10–3.12 và kết nối mạng để tải BGE-M3 và truy cập Gemini API. BGE-M3 lớn (thư viện có thể tải hơn 4 GB trọng số và tệp liên quan) và chạy trên CPU sẽ chậm. Lockfile mặc định dùng PyTorch CPU; để dùng GPU cần cấu hình nguồn PyTorch CUDA bằng uv và tạo lại lockfile phù hợp, sau đó đặt `BGE_DEVICE=cuda:0` trong `.env`.
+
+```bash
+uv sync --locked
+uv run python scripts/download_musique.py
+```
+
+Trong workspace này môi trường uv và dữ liệu dev MuSiQue đã được chuẩn bị. Dependency được quản lý bằng `pyproject.toml` và `uv.lock`.
+
+Tạo API key tại [Google AI Studio](https://aistudio.google.com/apikey), sau đó điền vào file `.env` đã tạo sẵn:
+
+```dotenv
+GEMINI_API_KEY=điền_key_ở_đây
+```
+
+File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông tin bí mật. Đặt `GEMINI_CONTROLLER_MODEL` và `GEMINI_READER_MODEL` thành tên model mà project được phép sử dụng; hai giá trị có thể giống nhau. Kiểm tra quota và giá trong Google AI Studio trước khi chạy nhiều mẫu. Mỗi mẫu IterCOMP cần tối đa 5 lần gọi controller và 1 lần gọi reader, chưa tính lần thử lại.
+
+## Chạy thử
+
+```bash
+# Cùng tập 10 câu hỏi, chọn ngẫu nhiên nhưng cố định với seed 42
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method raw --limit 10 --sample --seed 42 --output outputs/musique_raw.jsonl
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method single --limit 10 --sample --seed 42 --output outputs/musique_single.jsonl
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method itercomp --limit 10 --sample --seed 42 --output outputs/musique_itercomp.jsonl
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method oracle --limit 10 --sample --seed 42 --output outputs/musique_oracle.jsonl
+uv run python scripts/evaluate.py outputs/musique_raw.jsonl outputs/musique_single.jsonl outputs/musique_itercomp.jsonl outputs/musique_oracle.jsonl
+```
+
+Các phương pháp: `raw` dùng tất cả tài liệu; `oracle` dùng toàn bộ tài liệu được gắn nhãn hỗ trợ; `single` chỉ lọc theo câu hỏi gốc một lượt; `itercomp` lọc lặp và tích lũy bằng chứng. `single` là đối chứng tự xây dựng, **không phải** RECOMP. LLMLingua, LongLLMLingua, R2C và các baseline khác trong paper chưa được tích hợp.
+
+Kết quả được ghi từng mẫu vào JSONL. Nếu chạy gián đoạn, chạy lại cùng lệnh với `--resume` để bỏ qua các mẫu hoàn thành. Để mở rộng tập mẫu, tăng `--limit` với cùng `--sample` và `--seed`; không thay đổi cấu hình của file kết quả. Dùng file output mới khi thay model, dataset hoặc tham số. Không chạy hai tiến trình ghi cùng một file. Để chạy toàn bộ dev, bỏ `--limit` sau khi kiểm tra quota.
+
+## Tham số và đầu ra
+
+`--weight` mặc định 0.6, `--max-iterations` mặc định 5. Ngưỡng percentile mặc định 90 cho MuSiQue/HotpotQA và 85 cho 2Wiki, theo paper; thay bằng `--percentile`. Kết quả gồm câu trả lời, gold answers, EM/F1, các câu được chọn, câu hỏi phụ và phán đoán theo từng vòng, thời gian, số lần gọi API và token usage Gemini trả về.
+
+`scripts/evaluate.py` báo EM/F1 dưới dạng phần trăm, tỷ lệ tổng token ngữ cảnh nén/tổng token gốc, trung bình tỷ lệ từng mẫu, thời gian, số vòng và tổng usage. Token nén được đếm bằng tokenizer BGE-M3 như một **ước lượng nhất quán**, không phải số token Gemini tính phí. API usage bao gồm controller và reader của các request thành công có metadata; retry lỗi có thể không được thống kê. Thời gian là end-to-end cho từng mẫu, không bao gồm tải model, và chưa suy ra chi phí tiền thực tế.
+
+MuSiQue: dữ liệu là JSONL chính thức `musique_ans_v1.0_dev`; script tải một bản mirror có kiểm tra SHA-256. Ngoài ra hỗ trợ file JSON gốc HotpotQA distractor dev và 2WikiMultiHopQA có các trường `context`, `supporting_facts`, `question`, `answer`, `_id`; cung cấp qua `--dataset hotpotqa` hoặc `--dataset 2wiki` và `--data <path>`. Dùng cùng tập câu hỏi và cùng reader khi so sánh. Oracle chọn theo **tài liệu hỗ trợ**, không chỉ riêng câu hỗ trợ.
+
+## Giới hạn tái hiện
+
+Đây là triển khai lại theo mô tả paper, không phải mã chính thức: Gemini thay cho reader LLaMA-3-8B trong thí nghiệm chính; cách tách câu MuSiQue dùng heuristic; title được giữ khi đưa context cho LLM; tokenizer đếm tỷ lệ nén khác tokenizer của paper. Do đó kết quả không đảm bảo khớp các con số trong bài. Các tham số, prompt, lựa chọn model và bộ dữ liệu cần được ghi rõ khi báo cáo.
+
+Kiểm thử logic không cần API key hay tải model:
+
+```bash
+uv run python -m unittest discover -s tests -v
+```
