@@ -8,3 +8,7 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Local documents
+/2026.acl-long.1559.pdf
+/LM-code_requirements.pdf
