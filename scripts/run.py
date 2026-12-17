@@ -18,8 +18,8 @@ from itercomp.retriever import BGERetriever
 def main():
     load_dotenv()
     p = argparse.ArgumentParser(description='Evaluate IterCOMP and comparison methods')
-    p.add_argument('--dataset', choices=['musique', 'hotpotqa', '2wiki'], required=True)
-    p.add_argument('--data', required=True, help='Dataset JSON or JSONL path')
+    p.add_argument('--dataset', choices=['musique', 'hotpotqa', '2wiki', 'vimqa'], required=True)
+    p.add_argument('--data', required=True, help='Dataset JSON, JSONL or Parquet path')
     p.add_argument('--method', choices=['itercomp', 'raw', 'oracle', 'single'], default='itercomp')
     p.add_argument('--output', required=True, help='Output JSONL (one method/config per file)')
     p.add_argument('--limit', type=int, default=None)

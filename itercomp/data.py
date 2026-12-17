@@ -37,9 +37,14 @@ def parse_record(record, dataset):
         answers = [record['answer'], *record.get('answer_aliases', [])]
         hops = len(record.get('question_decomposition', [])) or None
         id_ = record['id']
-    elif dataset in ('hotpotqa', '2wiki'):
-        supporting_titles = {item[0] for item in record.get('supporting_facts', [])}
-        for i, (title, sentences) in enumerate(record['context']):
+    elif dataset in ('hotpotqa', '2wiki', 'vimqa'):
+        if dataset == 'vimqa':
+            supporting_titles = set(record['supporting_facts']['title'])
+            context = zip(record['context']['title'], record['context']['sentences'])
+        else:
+            supporting_titles = {item[0] for item in record.get('supporting_facts', [])}
+            context = record['context']
+        for i, (title, sentences) in enumerate(context):
             for j, sentence in enumerate(sentences):
                 if sentence.strip():
                     segments.append(Segment(i, j, title, sentence.strip(), title in supporting_titles))
@@ -55,11 +60,15 @@ def parse_record(record, dataset):
 
 def load_examples(path, dataset, limit=None, seed=42, sample=False):
     path = Path(path)
-    with path.open(encoding='utf-8') as f:
-        if path.suffix == '.jsonl':
-            records = [json.loads(line) for line in f if line.strip()]
-        else:
-            records = json.load(f)
+    if path.suffix.lower() == '.parquet':
+        import pyarrow.parquet as pq
+        records = pq.read_table(path).to_pylist()
+    else:
+        with path.open(encoding='utf-8') as f:
+            if path.suffix == '.jsonl':
+                records = [json.loads(line) for line in f if line.strip()]
+            else:
+                records = json.load(f)
     if not isinstance(records, list):
         raise ValueError('Expected a JSON array or JSONL file')
     if sample:

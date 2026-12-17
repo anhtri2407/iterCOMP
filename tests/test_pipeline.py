@@ -77,6 +77,22 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual([x.id for x in one], [x.id for x in two])
             self.assertEqual(len(one), 3)
 
+    def test_vimqa_parquet_and_oracle(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        record = {'id': 'vi-1', 'question': 'Ai?', 'answer': 'An', 'type': 'bridge',
+                  'context': {'title': ['A', 'B'], 'sentences': [['Câu hỗ trợ.', 'Câu khác.'], ['Không liên quan.']]},
+                  'supporting_facts': {'title': ['A'], 'sent_id': [0]}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'input.parquet'
+            pq.write_table(pa.Table.from_pylist([record]), path)
+            example = load_examples(path, 'vimqa')[0]
+        self.assertEqual((example.id, example.answers), ('vi-1', ['An']))
+        self.assertEqual([s.supporting for s in example.segments], [True, True, False])
+        result = run_example(example, 'oracle', FakeGemini(), FakeRetriever())
+        self.assertEqual([s['text'] for s in result['selected']], ['Câu hỗ trợ.', 'Câu khác.'])
+
 
 if __name__ == '__main__':
     unittest.main()
