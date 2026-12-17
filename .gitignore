@@ -12,6 +12,7 @@ Thumbs.db
 # Local documents
 /2026.acl-long.1559.pdf
 /LM-code_requirements.pdf
+/seminar_slides.pdf
 
 # Credentials, dependencies, and experiment artifacts
 .env
