@@ -1,10 +1,12 @@
 import json
+import math
 import random
 import time
 
 
 class Gemini:
-    def __init__(self, api_key, controller_model, reader_model, temperature=0, retries=4):
+    def __init__(self, api_key, controller_model, reader_model, temperature=0, retries=4,
+                 gate_model='gemini-decision-2'):
         from google import genai
         from google.genai import types
         if not api_key:
@@ -13,9 +15,49 @@ class Gemini:
         self.types = types
         self.controller_model = controller_model
         self.reader_model = reader_model
+        self.gate_model = gate_model
         self.temperature = temperature
         self.retries = retries
         self.usage = {'calls': 0, 'input_tokens': 0, 'output_tokens': 0, 'thought_tokens': 0}
+
+    def gate(self, question, context):
+        if not hasattr(self.client, 'decisions'):
+            raise RuntimeError('BridgeCOMP requires Python 3.11+ and google-genai >= 3.2')
+        for attempt in range(self.retries + 1):
+            try:
+                result = self.client.decisions.create(
+                    model=self.gate_model, input=f'Question: {question}\nInformation:\n{context}',
+                    questions={'sufficient': {'type': 'noul', 'instructions':
+                        'Is the information alone sufficient to answer the question, including by '
+                        'logically combining statements, without outside knowledge?'}})
+                self.usage['calls'] += 1
+                usage = result.usage
+                if usage:
+                    self.usage['input_tokens'] += usage.total_input_tokens or 0
+                    self.usage['output_tokens'] += usage.total_output_tokens or 0
+                    self.usage['thought_tokens'] += usage.total_thought_tokens or 0
+                probability = result.answers['sufficient'].noul
+                if not isinstance(probability, (int, float)) or not math.isfinite(probability) or not 0 <= probability <= 1:
+                    raise ValueError('Invalid gate probability')
+                return float(probability)
+            except Exception as exc:
+                code = getattr(exc, 'code', None) or getattr(exc, 'status_code', None)
+                transient = code in (429, 500, 502, 503, 504) or isinstance(exc, (TimeoutError, ConnectionError))
+                if not transient or attempt == self.retries:
+                    raise
+                time.sleep(min(60, 2 ** attempt + random.random()))
+
+    def follow_up(self, question, context):
+        schema = {'type': 'object', 'properties': {'follow_up_question': {'type': 'string'}},
+                  'required': ['follow_up_question']}
+        prompt = ('Given the Question and Information, write a specific follow-up question identifying '
+                  'the most essential missing information needed to answer the original question. '
+                  'Do not use outside knowledge.\n\n'
+                  f'Question: {question}\nInformation:\n{context}')
+        result = self.generate(self.controller_model, prompt, schema)
+        if not isinstance(result.get('follow_up_question'), str):
+            raise ValueError(f'Invalid follow-up output: {result}')
+        return result['follow_up_question']
 
     def generate(self, model, prompt, schema):
         for attempt in range(self.retries + 1):

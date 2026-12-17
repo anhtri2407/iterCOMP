@@ -5,7 +5,11 @@ from pathlib import Path
 
 from itercomp.data import load_examples, parse_record, render
 from itercomp.metrics import score
-from itercomp.pipeline import run_example
+from itercomp.pipeline import adaptive_select, run_example
+from itercomp.llm import Gemini
+from itercomp.retriever import BGERetriever
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 
 class FakeRetriever:
@@ -43,6 +47,65 @@ def fixture():
 
 
 class PipelineTests(unittest.TestCase):
+    def test_bridge_gate_and_accumulation(self):
+        class Retriever(FakeRetriever):
+            def prepare(self, segments, anchored=False):
+                self.anchored = anchored
+                return segments
+            def scores(self, query, prepared, weight):
+                return [0.1, 0.9, 0.2]
+
+        class LLM(FakeGemini):
+            def gate(self, question, context):
+                self.usage['calls'] += 1
+                return 0.9 if 'Paris' in context else 0.1
+            def follow_up(self, question, context):
+                self.usage['calls'] += 1
+                return 'Where was B born?'
+
+        retriever = Retriever()
+        result = run_example(parse_record(fixture(), 'musique'), 'bridgecomp', LLM(), retriever)
+        self.assertTrue(retriever.anchored)
+        self.assertEqual([s['title'] for s in result['selected']], ['A', 'B', 'C'])
+        self.assertEqual([t['new_candidates'] for t in result['trace']], [1, 2])
+        self.assertEqual(result['trace'][-1]['stop_reason'], 'gate_sufficient')
+        self.assertEqual(result['usage']['calls'], 4)
+
+    def test_bridge_no_follow_up_after_last_round(self):
+        llm = FakeGemini()
+        llm.gate = Mock(return_value=0.1)
+        llm.follow_up = Mock(side_effect=AssertionError('unnecessary call'))
+        retriever = FakeRetriever()
+        retriever.prepare = Mock(return_value=[])
+        result = run_example(parse_record(fixture(), 'musique'), 'bridgecomp', llm, retriever, max_iterations=1)
+        self.assertEqual(result['trace'][-1]['stop_reason'], 'max_iterations')
+        llm.follow_up.assert_not_called()
+
+    def test_adaptive_selection_bounds_and_ties(self):
+        self.assertEqual(adaptive_select([1, 1, 1, 1], {0})[0], [1, 2, 3])
+        self.assertEqual(adaptive_select(list(range(10)), set(), alpha=0)[0], [9, 8, 7, 6, 5])
+        self.assertEqual(adaptive_select([1], {0}), ([], None))
+        self.assertEqual(adaptive_select([1, 2], {0})[0], [1])
+
+    def test_title_anchoring_and_missing_title(self):
+        retriever = BGERetriever.__new__(BGERetriever)
+        retriever.encode = Mock(side_effect=lambda texts: texts)
+        example = parse_record(fixture(), 'musique')
+        self.assertEqual(retriever.prepare(example.segments, anchored=True)[0], '[A] A was written by B.')
+        from itercomp.data import Segment
+        self.assertEqual(retriever.prepare([Segment(0, 0, '', 'Text.', False)], anchored=True), ['Text.'])
+
+    def test_decision_api_usage_and_probability(self):
+        llm = Gemini.__new__(Gemini)
+        llm.gate_model, llm.retries = 'gemini-decision-2', 0
+        llm.usage = dict(calls=0, input_tokens=0, output_tokens=0, thought_tokens=0)
+        response = SimpleNamespace(answers={'sufficient': SimpleNamespace(noul=0.8)},
+                                   usage=SimpleNamespace(total_input_tokens=20, total_output_tokens=0, total_thought_tokens=0))
+        llm.client = SimpleNamespace(decisions=SimpleNamespace(create=Mock(return_value=response)))
+        self.assertEqual(llm.gate('Question?', 'Evidence'), 0.8)
+        self.assertEqual(llm.usage['input_tokens'], 20)
+        self.assertEqual(llm.client.decisions.create.call_args.kwargs['model'], 'gemini-decision-2')
+
     def test_iterative_accumulation_and_early_stop(self):
         example = parse_record(fixture(), 'musique')
         result = run_example(example, 'itercomp', FakeGemini(), FakeRetriever())

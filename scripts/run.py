@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -20,7 +21,7 @@ def main():
     p = argparse.ArgumentParser(description='Evaluate IterCOMP and comparison methods')
     p.add_argument('--dataset', choices=['musique', 'hotpotqa', '2wiki', 'vimqa'], required=True)
     p.add_argument('--data', required=True, help='Dataset JSON, JSONL or Parquet path')
-    p.add_argument('--method', choices=['itercomp', 'raw', 'oracle', 'single'], default='itercomp')
+    p.add_argument('--method', choices=['itercomp', 'bridgecomp', 'raw', 'oracle', 'single'], default='itercomp')
     p.add_argument('--output', required=True, help='Output JSONL (one method/config per file)')
     p.add_argument('--limit', type=int, default=None)
     p.add_argument('--sample', action='store_true', help='Shuffle using --seed before limiting')
@@ -28,6 +29,8 @@ def main():
     p.add_argument('--percentile', type=float, default=None)
     p.add_argument('--weight', type=float, default=0.6)
     p.add_argument('--max-iterations', type=int, default=5)
+    p.add_argument('--bridge-alpha', type=float, default=1.0)
+    p.add_argument('--gate-threshold', type=float, default=0.5)
     p.add_argument('--resume', action='store_true')
     args = p.parse_args()
     if args.limit is not None and args.limit < 1:
@@ -37,6 +40,10 @@ def main():
     percentile = args.percentile if args.percentile is not None else (85 if args.dataset == '2wiki' else 90)
     if not 0 <= percentile <= 100:
         p.error('--percentile must be in [0, 100]')
+    if not math.isfinite(args.bridge_alpha) or args.bridge_alpha < 0 or not 0 <= args.gate_threshold <= 1:
+        p.error('--bridge-alpha must be finite and nonnegative; --gate-threshold must be in [0, 1]')
+    if args.method == 'bridgecomp' and sys.version_info < (3, 11):
+        p.error('bridgecomp requires Python 3.11 or 3.12 for the Decisions API')
     key = os.getenv('GEMINI_API_KEY', '').strip()
     if not key:
         p.error('Set GEMINI_API_KEY in .env or the environment before running')
@@ -49,6 +56,9 @@ def main():
               'temperature': float(os.getenv('GEMINI_TEMPERATURE', '0')),
               'bge_model': os.getenv('BGE_MODEL', 'BAAI/bge-m3'),
               'bge_max_length': int(os.getenv('BGE_MAX_LENGTH', '512'))}
+    if args.method == 'bridgecomp':
+        config.update(bridge_alpha=args.bridge_alpha, gate_threshold=args.gate_threshold,
+                      gate_model=os.getenv('GEMINI_GATE_MODEL', 'gemini-decision-2'))
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     done = set()
@@ -65,14 +75,15 @@ def main():
                 done.add(row['id'])
     examples = load_examples(data_path, args.dataset, args.limit, args.seed, args.sample)
     llm = Gemini(key, config['controller_model'], config['reader_model'], config['temperature'],
-                 int(os.getenv('GEMINI_MAX_RETRIES', '4')))
+                 int(os.getenv('GEMINI_MAX_RETRIES', '4')), config.get('gate_model', 'gemini-decision-2'))
     retriever = BGERetriever(config['bge_model'], os.getenv('BGE_DEVICE', 'cpu'),
                              int(os.getenv('BGE_BATCH_SIZE', '8')), config['bge_max_length'])
     with output.open('a', encoding='utf-8') as f:
         for example in tqdm(examples, desc=args.method):
             if example.id in done:
                 continue
-            result = run_example(example, args.method, llm, retriever, args.weight, percentile, args.max_iterations)
+            result = run_example(example, args.method, llm, retriever, args.weight, percentile, args.max_iterations,
+                                 args.bridge_alpha, args.gate_threshold)
             result['config'] = config
             f.write(json.dumps(result, ensure_ascii=False) + '\n')
             f.flush()

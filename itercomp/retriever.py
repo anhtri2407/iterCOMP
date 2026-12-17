@@ -12,18 +12,22 @@ class BGERetriever:
         return self.model.encode(texts, batch_size=self.batch_size, max_length=self.max_length,
                                  return_dense=True, return_sparse=True, return_colbert_vecs=False)
 
-    def prepare(self, segments):
+    def prepare(self, segments, anchored=False):
         # The paper ranks sentence text; document titles are retained only for display.
-        return self.encode([s.text for s in segments])
+        return self.encode([f'[{s.title.strip()}] {s.text}' if anchored and s.title and s.title.strip()
+                            else s.text for s in segments])
 
     def rank(self, question, prepared, weight, percentile):
+        scores = self.scores(question, prepared, weight)
+        threshold = np.percentile(scores, percentile)
+        return [i for i, value in enumerate(scores) if value >= threshold]
+
+    def scores(self, question, prepared, weight):
         q = self.encode([question])
         dense = np.asarray(prepared['dense_vecs']) @ np.asarray(q['dense_vecs'])[0]
         sparse = np.array([self.model.compute_lexical_matching_score(q['lexical_weights'][0], w)
                            for w in prepared['lexical_weights']])
-        scores = weight * dense + (1 - weight) * sparse
-        threshold = np.percentile(scores, percentile)
-        return [i for i, value in enumerate(scores) if value >= threshold]
+        return weight * dense + (1 - weight) * sparse
 
     def token_count(self, text):
         # A consistent tokenizer proxy, not Gemini's billable token count.

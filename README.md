@@ -28,11 +28,21 @@ File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông
 uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method raw --limit 10 --sample --seed 42 --output outputs/musique_raw.jsonl
 uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method single --limit 10 --sample --seed 42 --output outputs/musique_single.jsonl
 uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method itercomp --limit 10 --sample --seed 42 --output outputs/musique_itercomp.jsonl
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method bridgecomp --limit 10 --sample --seed 42 --output outputs/musique_bridgecomp.jsonl
 uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method oracle --limit 10 --sample --seed 42 --output outputs/musique_oracle.jsonl
 uv run python scripts/evaluate.py outputs/musique_raw.jsonl outputs/musique_single.jsonl outputs/musique_itercomp.jsonl outputs/musique_oracle.jsonl
 ```
 
 Các phương pháp: `raw` dùng tất cả tài liệu; `oracle` dùng toàn bộ tài liệu được gắn nhãn hỗ trợ; `single` chỉ lọc theo câu hỏi gốc một lượt; `itercomp` lọc lặp và tích lũy bằng chứng. `single` là đối chứng tự xây dựng, **không phải** RECOMP. LLMLingua, LongLLMLingua, R2C và các baseline khác trong paper chưa được tích hợp.
+
+### BridgeCOMP
+
+`bridgecomp` là đề xuất thực nghiệm dựa trên slide, chưa có kết quả chất lượng hoặc tiết kiệm chi phí được xác nhận. Cần Python 3.11–3.12, `google-genai` 3.2+ và quyền truy cập Gemini Decisions API ([hướng dẫn Google](https://codelabs.developers.google.com/getting-started-with-gemini-decisions-api)). Các phương pháp khác vẫn hỗ trợ Python 3.10.
+
+* BGE-M3 mã hóa từng câu có tiền tố `[title] ` khi có title, nếu không có thì dùng câu gốc. Context cho gate và reader vẫn nhóm câu theo tài liệu và in title một lần, như các phương pháp khác; số token nén phản ánh context thực tế này.
+* Vòng đầu dùng cùng percentile và điểm kép như IterCOMP. Từ vòng hai, tính trung bình và độ lệch chuẩn quần thể của điểm kép trên các câu chưa chọn; chọn điểm >= μ + α σ, kẹp số lượng 2–5 (hoặc toàn bộ nếu còn ít hơn 2). Nếu không đủ 2 câu trên ngưỡng, bổ sung theo điểm giảm dần; điểm bằng nhau ưu tiên thứ tự gốc. Bằng chứng được tích lũy. `--bridge-alpha` mặc định 1.0 là lựa chọn triển khai có thể điều chỉnh.
+* Gate `gemini-decision-2` nhận câu hỏi gốc và context tích lũy, chấm xác suất đủ bằng chứng không dùng kiến thức ngoài. Dừng khi xác suất >= `--gate-threshold` (mặc định 0.5, cần hiệu chỉnh thực nghiệm); nếu chưa đủ và còn vòng cùng câu chưa chọn, controller sinh câu hỏi phụ. Vòng cuối không sinh câu hỏi phụ. Đặt `GEMINI_GATE_MODEL` để đổi model Decisions API. Model, ngưỡng và α được lưu trong cấu hình JSONL để kiểm tra khi resume; trace ghi xác suất, ngưỡng động và lý do dừng.
+* Usage tổng gồm gate, controller và reader khi API trả metadata; chưa tách chi phí từng model. Tối đa 5 gate, 4 controller và 1 reader cho 5 vòng, chưa tính retry. Không suy ra giá thực tế từ các con số minh họa trong slide.
 
 Kết quả được ghi từng mẫu vào JSONL. Nếu chạy gián đoạn, chạy lại cùng lệnh với `--resume` để bỏ qua các mẫu hoàn thành. Để mở rộng tập mẫu, tăng `--limit` với cùng `--sample` và `--seed`; không thay đổi cấu hình của file kết quả. Dùng file output mới khi thay model, dataset hoặc tham số. Không chạy hai tiến trình ghi cùng một file. Để chạy toàn bộ dev, bỏ `--limit` sau khi kiểm tra quota.
 
