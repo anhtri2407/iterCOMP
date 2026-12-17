@@ -21,6 +21,8 @@ GEMINI_API_KEY=điền_key_ở_đây
 
 File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông tin bí mật. Controller và reader mặc định dùng `gemini-3.5-flash-lite`; có thể thay bằng model khác qua `GEMINI_CONTROLLER_MODEL` và `GEMINI_READER_MODEL` nếu project được phép sử dụng. Kiểm tra quota và giá trong Google AI Studio trước khi chạy nhiều mẫu. Mỗi mẫu IterCOMP cần tối đa 5 lần gọi controller và 1 lần gọi reader, chưa tính lần thử lại.
 
+Để dùng Gemini 3.5 Flash-Lite làm controller, đặt `GEMINI_CONTROLLER_MODEL=gemini-3.5-flash-lite` trong `.env` hoặc bỏ biến này để dùng giá trị mặc định. Model controller được lưu trong cấu hình JSONL và được kiểm tra khi `--resume`.
+
 Để kiểm tra độ bền với reader `gemini-3.1-flash-lite`, chạy lại từng phương pháp trên cùng tập mẫu với `--reader-model gemini-3.1-flash-lite` và file output mới, ví dụ:
 
 ```bash
