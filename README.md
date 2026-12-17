@@ -19,7 +19,7 @@ Tạo API key tại [Google AI Studio](https://aistudio.google.com/apikey), sau 
 GEMINI_API_KEY=điền_key_ở_đây
 ```
 
-File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông tin bí mật. Đặt `GEMINI_CONTROLLER_MODEL` và `GEMINI_READER_MODEL` thành tên model mà project được phép sử dụng; hai giá trị có thể giống nhau. Kiểm tra quota và giá trong Google AI Studio trước khi chạy nhiều mẫu. Mỗi mẫu IterCOMP cần tối đa 5 lần gọi controller và 1 lần gọi reader, chưa tính lần thử lại.
+File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông tin bí mật. Controller và reader mặc định dùng `gemini-3.5-flash-lite`; có thể thay bằng model khác qua `GEMINI_CONTROLLER_MODEL` và `GEMINI_READER_MODEL` nếu project được phép sử dụng. Kiểm tra quota và giá trong Google AI Studio trước khi chạy nhiều mẫu. Mỗi mẫu IterCOMP cần tối đa 5 lần gọi controller và 1 lần gọi reader, chưa tính lần thử lại.
 
 ## Chạy thử
 

@@ -44,8 +44,8 @@ def main():
     data_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()
     config = {'dataset': args.dataset, 'data_sha256': data_hash, 'method': args.method,
               'percentile': percentile, 'weight': args.weight, 'max_iterations': args.max_iterations,
-              'controller_model': os.getenv('GEMINI_CONTROLLER_MODEL', 'gemini-3-flash-preview'),
-              'reader_model': os.getenv('GEMINI_READER_MODEL', 'gemini-3-flash-preview'),
+              'controller_model': os.getenv('GEMINI_CONTROLLER_MODEL', 'gemini-3.5-flash-lite'),
+              'reader_model': os.getenv('GEMINI_READER_MODEL', 'gemini-3.5-flash-lite'),
               'temperature': float(os.getenv('GEMINI_TEMPERATURE', '0')),
               'bge_model': os.getenv('BGE_MODEL', 'BAAI/bge-m3'),
               'bge_max_length': int(os.getenv('BGE_MAX_LENGTH', '512'))}
