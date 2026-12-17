@@ -23,6 +23,8 @@ File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông
 
 Để dùng Gemini 3.5 Flash-Lite làm controller, đặt `GEMINI_CONTROLLER_MODEL=gemini-3.5-flash-lite` trong `.env` hoặc bỏ biến này để dùng giá trị mặc định. Model controller được lưu trong cấu hình JSONL và được kiểm tra khi `--resume`.
 
+Theo cấu hình mặc định, IterCOMP dùng một lượt `gemini-3.5-flash-lite` cho cả quyết định đủ bằng chứng và sinh câu hỏi phụ; reader cũng dùng model này. BridgeCOMP tách controller: gate `gemini-decision-2` quyết định đủ bằng chứng, còn `gemini-3.5-flash-lite` sinh câu hỏi phụ khi cần; reader chính vẫn là `gemini-3.5-flash-lite`. Các phương pháp `raw`, `oracle` và `single` không gọi controller hay gate, chỉ gọi reader. Kiểm tra độ bền reader với 3.1 là lần chạy riêng như bên dưới.
+
 Để kiểm tra độ bền với reader `gemini-3.1-flash-lite`, chạy lại từng phương pháp trên cùng tập mẫu với `--reader-model gemini-3.1-flash-lite` và file output mới, ví dụ:
 
 ```bash
