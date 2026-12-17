@@ -23,6 +23,7 @@ def main():
     p.add_argument('--data', required=True, help='Dataset JSON, JSONL or Parquet path')
     p.add_argument('--method', choices=['itercomp', 'bridgecomp', 'raw', 'oracle', 'single'], default='itercomp')
     p.add_argument('--output', required=True, help='Output JSONL (one method/config per file)')
+    p.add_argument('--reader-model', default=None, help='Reader model; overrides GEMINI_READER_MODEL')
     p.add_argument('--limit', type=int, default=None)
     p.add_argument('--sample', action='store_true', help='Shuffle using --seed before limiting')
     p.add_argument('--seed', type=int, default=42)
@@ -52,7 +53,7 @@ def main():
     config = {'dataset': args.dataset, 'data_sha256': data_hash, 'method': args.method,
               'percentile': percentile, 'weight': args.weight, 'max_iterations': args.max_iterations,
               'controller_model': os.getenv('GEMINI_CONTROLLER_MODEL', 'gemini-3.5-flash-lite'),
-              'reader_model': os.getenv('GEMINI_READER_MODEL', 'gemini-3.5-flash-lite'),
+              'reader_model': args.reader_model or os.getenv('GEMINI_READER_MODEL', 'gemini-3.5-flash-lite'),
               'temperature': float(os.getenv('GEMINI_TEMPERATURE', '0')),
               'bge_model': os.getenv('BGE_MODEL', 'BAAI/bge-m3'),
               'bge_max_length': int(os.getenv('BGE_MAX_LENGTH', '512'))}
