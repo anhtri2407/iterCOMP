@@ -83,6 +83,7 @@ def run_example(example, method, llm, retriever, weight=0.6, percentile=90, max_
     raw_tokens, compressed_tokens = retriever.token_count(raw_context), retriever.token_count(context)
     return {'id': example.id, 'question': example.question, 'gold_answers': example.answers,
             'answer': answer, 'em': em, 'f1': f1, 'method': method, 'hops': example.hops,
+            'reader_usage': getattr(llm, 'last_reader_usage', None),
             'raw_tokens': raw_tokens, 'context_tokens': compressed_tokens,
             'compression_ratio': compressed_tokens / raw_tokens if raw_tokens else 0,
             'tokenizer': 'bge-m3', 'elapsed_seconds': round(time.perf_counter() - start, 3),

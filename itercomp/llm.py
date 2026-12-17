@@ -19,6 +19,7 @@ class Gemini:
         self.temperature = temperature
         self.retries = retries
         self.usage = {'calls': 0, 'input_tokens': 0, 'output_tokens': 0, 'thought_tokens': 0}
+        self.last_reader_usage = None
 
     def gate(self, question, context):
         if not hasattr(self.client, 'decisions'):
@@ -68,7 +69,14 @@ class Gemini:
                         response_mime_type='application/json', response_json_schema=schema))
                 self.usage['calls'] += 1
                 usage = response.usage_metadata
+                self.last_generation_usage = None
                 if usage:
+                    if usage.prompt_token_count is not None:
+                        self.last_generation_usage = {
+                            'input_tokens': usage.prompt_token_count,
+                            'output_tokens': usage.candidates_token_count,
+                            'thought_tokens': usage.thoughts_token_count,
+                        }
                     self.usage['input_tokens'] += usage.prompt_token_count or 0
                     self.usage['output_tokens'] += usage.candidates_token_count or 0
                     self.usage['thought_tokens'] += usage.thoughts_token_count or 0
@@ -102,6 +110,7 @@ class Gemini:
                   'If the information is insufficient, respond with "unanswerable".\n\n'
                   f'Question: {question}\nInformation:\n{context}')
         result = self.generate(self.reader_model, prompt, schema)
+        self.last_reader_usage = self.last_generation_usage
         if not isinstance(result.get('answer'), str):
             raise ValueError(f'Invalid reader output: {result}')
         return result['answer'].strip()
