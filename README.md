@@ -21,6 +21,14 @@ GEMINI_API_KEY=điền_key_ở_đây
 
 File `.env` được git bỏ qua; `.env.example` là mẫu không chứa thông tin bí mật. Controller và reader mặc định dùng `gemini-3.5-flash-lite`; có thể thay bằng model khác qua `GEMINI_CONTROLLER_MODEL` và `GEMINI_READER_MODEL` nếu project được phép sử dụng. Kiểm tra quota và giá trong Google AI Studio trước khi chạy nhiều mẫu. Mỗi mẫu IterCOMP cần tối đa 5 lần gọi controller và 1 lần gọi reader, chưa tính lần thử lại.
 
+Để kiểm tra độ bền với reader `gemini-3.1-flash-lite`, chạy lại từng phương pháp trên cùng tập mẫu với `--reader-model gemini-3.1-flash-lite` và file output mới, ví dụ:
+
+```bash
+uv run python scripts/run.py --dataset musique --data data/musique_ans_v1.0_dev.jsonl --method itercomp --limit 10 --sample --seed 42 --reader-model gemini-3.1-flash-lite --output outputs/musique_itercomp_gemini31.jsonl
+```
+
+Tùy chọn `--reader-model` ưu tiên hơn `GEMINI_READER_MODEL`; model được lưu trong cấu hình JSONL và được kiểm tra khi `--resume`. Lặp lại với cùng reader cho từng phương pháp cần so sánh; lệnh trên chỉ chạy IterCOMP và có thể phát sinh phí API.
+
 ## Chạy thử
 
 ```bash

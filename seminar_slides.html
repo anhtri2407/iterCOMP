@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LM10: Nghiên cứu Nén Prompt cho Hỏi đáp Nhiều Bước</title>
+
+  <!--
+  =============================================================================
+  LM10 SEMINAR SLIDES (CHRIS OLAH / colah.github.io SCIENTIFIC STYLE)
+  - Typography: STIX Two Text (harmonizes with TeX math) + KaTeX 0.16.11
+  - Edit math directly with $...$ or $$...$$ and color-code via \color{#hex}{...}
+  - Export PDF: Press "Lưu PDF / Print" (or Cmd+P), Margins: None, Background: On
+  =============================================================================
+  -->
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=STIX+Two+Text:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+
+  <style>
+    :root {
+      --paper: #FFFFFF;
+      --ink: #222222;
+      --muted: #666666;
+      --quiet: #888888;
+      --hairline: #DDDDDD;
+
+      /* Chris Olah diagram palette (used inside SVG figures & matching \color math) */
+      --sage-fill: #D7EAD9;
+      --sage-stroke: #4B7F52;
+      --yellow-fill: #FDE68A;
+      --yellow-stroke: #B7791F;
+      --blue-fill: #D6E8FA;
+      --blue-stroke: #2B6CB0;
+      --apricot-fill: #FDE2C8;
+      --apricot-stroke: #C05621;
+      --rose-fill: #FADBD8;
+      --rose-stroke: #B83227;
+      --gray-fill: #EFEFEF;
+      --gray-stroke: #999999;
+
+      --font-serif: "STIX Two Text", Georgia, "Times New Roman", serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --slide-w: 1280px;
+      --slide-h: 720px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-serif);
+      color: var(--ink);
+      background: #EAEAE6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body:not(.grid-mode) {
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #deck {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    body.grid-mode {
+      overflow-y: auto;
+      padding: 28px 28px 90px;
+    }
+
+    body.grid-mode #deck {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+      gap: 24px;
+      height: auto;
+      align-items: start;
+      justify-items: center;
+    }
+
+    /* Pure white 16:9 canvas */
+    .slide {
+      width: var(--slide-w);
+      height: var(--slide-h);
+      background: var(--paper);
+      position: relative;
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+      padding: 40px 74px 32px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.08);
+    }
+
+    .slide.active { display: flex; }
+
+    body.grid-mode .slide {
+      display: flex;
+      transform: scale(0.328125);
+      transform-origin: top left;
+      margin-bottom: calc(720px * (0.328125 - 1));
+      margin-right: calc(1280px * (0.328125 - 1));
+      cursor: pointer;
+      outline: 1px solid var(--hairline);
+    }
+
+    body.grid-mode .slide:hover { outline: 2px solid #2B6CB0; }
+
+    /* Quiet Olah Chrome */
+    .sec-note {
+      font-style: italic;
+      font-size: 13px;
+      color: var(--quiet);
+      margin-bottom: 10px;
+      flex-shrink: 0;
+    }
+
+    h1.title {
+      font-family: var(--font-serif);
+      font-size: 31px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--ink);
+      margin: 0 0 8px 0;
+      letter-spacing: -0.01em;
+      flex-shrink: 0;
+    }
+
+    p.lead {
+      font-size: 16.5px;
+      line-height: 1.48;
+      color: #444444;
+      margin: 0 0 18px 0;
+      flex-shrink: 0;
+    }
+
+    .content {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .page-num {
+      margin-top: auto;
+      padding-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--quiet);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Scholarly Prose & Captions */
+    h2.sec-h2 {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 7px 0;
+    }
+
+    p {
+      margin: 0;
+      font-size: 15.5px;
+      line-height: 1.54;
+      color: var(--ink);
+    }
+
+    ul.prose-list {
+      margin: 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    ul.prose-list li {
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
+    .caption {
+      font-style: italic;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--muted);
+      text-align: center;
+      max-width: 960px;
+      margin: 4px auto 0;
+    }
+
+    .katex { font-size: 1.0em; }
+    .katex-display { margin: 5px 0 !important; }
+
+    /* Two / Three Columns (Pure whitespace + optional hairline, NO boxes) */
+    .cols-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 44px;
+    }
+
+    .cols-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 32px;
+    }
+
+    /* Classic LaTeX Booktabs Table */
+    table.booktabs {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      border-top: 1.8px solid #222222;
+      border-bottom: 1.8px solid #222222;
+    }
+
+    table.booktabs thead th {
+      font-weight: 700;
+      color: #111111;
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid #222222;
+      font-size: 13.8px;
+    }
+
+    table.booktabs tbody td {
+      padding: 7.5px 10px;
+      color: #222222;
+      vertical-align: top;
+      line-height: 1.42;
+      border-bottom: 1px solid #EEEEEE;
+    }
+
+    table.booktabs tbody tr:last-child td { border-bottom: none; }
+    table.booktabs th.num, table.booktabs td.num { text-align: right; }
+
+    /* Minimal Presenter Bar (Hidden in Print) */
+    #presenter-bar {
+      position: fixed;
+      right: 18px;
+      bottom: 16px;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(34, 34, 34, 0.9);
+      color: #FFFFFF;
+      padding: 6px 10px;
+      border-radius: 4px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 12px;
+    }
+
+    #presenter-bar button {
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      border: none;
+      border-radius: 3px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    #presenter-bar button:hover { background: rgba(255, 255, 255, 0.25); }
+    #presenter-bar button.primary { background: #2B6CB0; font-weight: 600; }
+    #presenter-bar button.primary:hover { background: #2C5282; }
+    #slide-counter { font-family: var(--font-mono); font-size: 11.5px; padding: 0 6px; color: #E2E8F0; }
+
+    @page {
+      size: 13.3333in 7.5in;
+      margin: 0;
+    }
+
+    @media print {
+      html, body {
+        width: auto !important;
+        height: auto !important;
+        overflow: visible !important;
+        background: #FFFFFF !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+
+      #deck { display: block !important; width: auto !important; height: auto !important; }
+
+      .slide {
+        display: flex !important;
+        transform: none !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+
+      .slide:last-of-type {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+
+      #presenter-bar { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main id="deck">
+
+    <!-- =================================================================== -->
+    <!-- SLIDE 1: TRANG BÌA (PURE WHITE CHRIS OLAH TITLE PAGE)               -->
+    <!-- =================================================================== -->
+    <section class="slide active" data-slide="1" style="padding:52px 80px 40px;">
+      <div class="sec-note" style="font-style:normal; color:#555; font-size:14px; margin-bottom:22px;">
+        Đề tài LM10, Seminar Đồ án Xử lý Ngôn ngữ Tự nhiên
+      </div>
+
+      <h1 style="font-size:40px; font-weight:700; line-height:1.18; margin:0 0 12px 0; max-width:960px; color:#111;">
+        Nghiên cứu các phương pháp nén prompt cho bài toán hỏi đáp nhiều bước
+      </h1>
+      <div style="font-size:20px; font-style:italic; color:#555555; margin-bottom:26px;">
+        Research on Prompt Compression Methods for Multi-Step Question Answering
+      </div>
+
+      <!-- Centerpiece Olah Compression Visual -->
+      <div style="margin:auto 0;">
+        <svg viewBox="0 0 1120 205" width="100%" height="196">
+          <defs>
+            <marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M0 1 L10 5 L0 9 z" fill="#333333"/>
+            </marker>
+          </defs>
+
+          <!-- 20 input document strips -->
+          <text x="150" y="22" text-anchor="middle" font-family="STIX Two Text" font-size="14" fill="#444">20 đoạn văn truy xuất</text>
+          <!-- Distractor strips + 3 colored evidence strips -->
+          <g stroke="#888" stroke-width="0.9">
+            <rect x="20" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="33" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="46" y="36" width="12" height="122" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+            <rect x="61" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="74" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="87" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="100" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="113" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="126" y="36" width="12" height="122" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+            <rect x="141" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="154" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="167" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="180" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="193" y="36" width="12" height="122" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+            <rect x="208" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="221" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="234" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="247" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="260" y="36" width="10" height="122" fill="#EFEFEF"/>
+            <rect x="273" y="36" width="10" height="122" fill="#EFEFEF"/>
+          </g>
+          <text x="52" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#2B6CB0">hop 1</text>
+          <text x="132" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#C05621">hop 2</text>
+          <text x="199" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#4B7F52">hop 3</text>
+
+          <!-- Arrow D -> Lens -->
+          <line x1="296" y1="97" x2="354" y2="97" stroke="#333333" stroke-width="1.5" marker-end="url(#arr1)"/>
+
+          <!-- Iterative Compressor Cell -->
+          <rect x="364" y="42" width="230" height="110" rx="16" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.6"/>
+          <text x="479" y="86" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="17" fill="#1E3A24">Vòng lặp nén theo từng bước</text>
+          <text x="479" y="110" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="14.5" fill="#2D4F33">lọc bằng chứng, sinh truy vấn phụ</text>
+          <!-- Self-loop arc -->
+          <path d="M 520 42 C 520 12, 438 12, 438 38" fill="none" stroke="#4B7F52" stroke-width="1.4" marker-end="url(#arr1)"/>
+
+          <!-- Arrow Lens -> Compressed P_comp -->
+          <line x1="600" y1="97" x2="660" y2="97" stroke="#333333" stroke-width="1.5" marker-end="url(#arr1)"/>
+
+          <!-- Compressed 3 strips -->
+          <text x="705" y="22" text-anchor="middle" font-family="STIX Two Text" font-size="14" fill="#444">Prompt nén</text>
+          <rect x="674" y="54" width="18" height="86" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <rect x="696" y="54" width="18" height="86" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+          <rect x="718" y="54" width="18" height="86" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+
+          <!-- Arrow P_comp -> Reader -->
+          <line x1="748" y1="97" x2="808" y2="97" stroke="#333333" stroke-width="1.5" marker-end="url(#arr1)"/>
+
+          <!-- Reader M -->
+          <rect x="818" y="58" width="150" height="78" rx="10" fill="#FDE68A" stroke="#B7791F" stroke-width="1.5"/>
+          <text x="893" y="92" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="16" fill="#222">Reader LLM</text>
+          <text x="893" y="114" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="14" fill="#555">suy luận nối tiếp</text>
+
+          <!-- Arrow Reader -> Output -->
+          <line x1="974" y1="97" x2="1032" y2="97" stroke="#333333" stroke-width="1.5" marker-end="url(#arr1)"/>
+          <circle cx="1064" cy="97" r="24" fill="#FADBD8" stroke="#B83227" stroke-width="1.5"/>
+          <text x="1064" y="103" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#222">Đáp án</text>
+        </svg>
+        <div class="caption" style="margin-top:2px;">
+          Tư tưởng cốt lõi: Thay vì nén một lần trên câu hỏi bề mặt, bộ nén lặp lại quá trình suy luận để giữ lại các đoạn bằng chứng không nhắc tới câu hỏi.
+        </div>
+      </div>
+
+      <div style="margin-top:auto; padding-top:16px; border-top:1px solid #E5E5E5; display:flex; flex-direction:column; gap:5px; font-size:14.5px; color:#444;">
+        <span><strong>Thành viên nhóm:</strong> Lương Thiện Nhân (24127475), Đặng Trọng Phúc (24127495), Lê Nguyễn Anh Trí (24127567)</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="2">
+      <div class="sec-note">1. Giới thiệu &amp; mô tả bài toán</div>
+      <h1 class="title">Giới thiệu bài toán</h1>
+      <p class="lead" style="font-size:15.8px; margin-bottom:8px;"><strong>Câu hỏi nhiều bước</strong> (cần nối nhiều đoạn mới có đáp án): <em>"Năm tác giả truyện ngắn 'Chí Phèo' ra đời, quê ông thuộc tỉnh nào?"</em> → <strong>Hà Nam</strong></p>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 518" width="100%" height="432">
+<defs><marker id="A3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333"/></marker><marker id="AR3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#B83227"/></marker><marker id="AG3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#4B7F52"/></marker></defs>
+<text x="0" y="19" text-anchor="start" font-family="STIX Two Text" font-size="17.5" fill="#222"><tspan font-weight="700">Bối cảnh:</tspan><tspan fill="#444"> hệ thống RAG gốc</tspan></text>
+<rect x="71" y="40" width="48" height="48" rx="11" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.6"/>
+<g transform="translate(84.0,53.0) scale(0.9166666666666666)" fill="none" stroke="#2B6CB0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+  <circle cx="12" cy="7" r="4" /></g>
+<text x="95" y="105" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Người dùng hỏi</text>
+<text x="95" y="122" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#555">Chí Phèo → Nam Cao → quê?</text>
+<rect x="336" y="40" width="48" height="48" rx="11" fill="#F4F4F4" stroke="#555" stroke-width="1.6"/>
+<g transform="translate(349.0,53.0) scale(0.9166666666666666)" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" />
+  <path d="m21 21-4.3-4.3" /></g>
+<text x="360" y="105" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Bộ tìm kiếm</text>
+<text x="360" y="122" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#555">chọn 20 đoạn</text>
+<rect x="741" y="40" width="48" height="48" rx="11" fill="#FEF1E6" stroke="#C05621" stroke-width="1.6"/>
+<g transform="translate(754.0,53.0) scale(0.9166666666666666)" fill="none" stroke="#C05621" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" /></g>
+<text x="765" y="105" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Ghép prompt</text>
+<text x="765" y="122" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#555">câu hỏi + 20 đoạn</text>
+<rect x="1001" y="40" width="48" height="48" rx="11" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.6"/>
+<g transform="translate(1014.0,53.0) scale(0.9166666666666666)" fill="none" stroke="#B7791F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8" />
+  <rect width="16" height="12" x="4" y="8" rx="2" />
+  <path d="M2 14h2" />
+  <path d="M20 14h2" />
+  <path d="M15 13v2" />
+  <path d="M9 13v2" /></g>
+<text x="1025" y="105" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">LLM trả lời</text>
+<text x="1025" y="122" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#555">như ChatGPT</text>
+<path d="M 123 64 L 332 64" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<path d="M 388 64 L 737 64" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<path d="M 793 64 L 997 64" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<text x="560" y="52" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#B83227">20 đoạn gốc (nhiều đoạn nhiễu)</text>
+<path d="M 560 68 L 560 146" fill="none" stroke="#B83227" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#AR3)"/>
+<text x="572" y="110" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#B83227">vấn đề từ đây</text>
+<text x="0" y="148" text-anchor="start" font-family="STIX Two Text" font-size="17.5" fill="#222"><tspan font-weight="700">Vấn đề</tspan></text>
+<rect x="0" y="158" width="542" height="134" rx="10" fill="#FEF6EE" stroke="#C05621" stroke-width="1.4"/>
+<g transform="translate(16.0,174.0) scale(0.8333333333333334)" fill="none" stroke="#C05621" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3a2 2 0 0 1-2-2V2" />
+  <path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z" />
+  <path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8" /></g>
+<text x="46" y="190" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.2" fill="#C05621">1. Lấy 20 đoạn → prompt ngập nhiễu</text>
+<text x="20" y="216" text-anchor="start" font-family="STIX Two Text" font-size="13.2" fill="#333">Thử 50 câu MuSiQue (cắt top 2 đến 4 đoạn): <tspan font-weight="700" fill="#B83227">40/50 câu (80%)</tspan> thiếu bằng chứng.</text>
+<rect x="20" y="228" width="96" height="25" rx="4" fill="#4B7F52" stroke="#4B7F52" stroke-width="1"/>
+<text x="68" y="245" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#fff">2 đến 4 đoạn</text>
+<rect x="118" y="228" width="404" height="25" rx="4" fill="#FFF5F5" stroke="#B83227" stroke-width="1.1"/>
+<text x="320" y="245" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#B83227">16 đến 18 đoạn nhiễu (80% đến 90%)</text>
+<text x="20" y="276" text-anchor="start" font-family="STIX Two Text" font-size="13.5" fill="#444">Đưa nguyên vào LLM: tốn chi phí và giảm độ chính xác.</text>
+<circle cx="560" cy="225" r="12" fill="#fff" stroke="#888" stroke-width="1.3"/>
+<text x="560" y="230.5" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="16" fill="#555">+</text>
+<rect x="578" y="158" width="542" height="134" rx="10" fill="#FFF7F5" stroke="#B83227" stroke-width="1.4"/>
+<g transform="translate(594.0,174.0) scale(0.8333333333333334)" fill="none" stroke="#B83227" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></g>
+<text x="624" y="190" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.2" fill="#B83227">2. Câu nhiều bước → dễ cắt mất bằng chứng</text>
+<rect x="596" y="204" width="230" height="50" rx="6" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.1"/>
+<text x="608" y="223" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#2B6CB0">Câu 1 (Chí Phèo)</text>
+<text x="608" y="243" text-anchor="start" font-family="STIX Two Text" font-size="12.2" fill="#222">"Chí Phèo của nhà văn <tspan font-weight="700">Nam Cao</tspan>"</text>
+<path d="M 828 229 L 854 229" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<rect x="858" y="204" width="244" height="50" rx="6" fill="#FEF1E6" stroke="#C05621" stroke-width="1.1"/>
+<text x="870" y="223" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#C05621">Câu 2 (Nam Cao)</text>
+<text x="870" y="243" text-anchor="start" font-family="STIX Two Text" font-size="12.2" fill="#222">"<tspan font-weight="700">Nam Cao</tspan> sinh ở <tspan font-weight="700">Hà Nam</tspan>"</text>
+<text x="596" y="276" text-anchor="start" font-family="STIX Two Text" font-size="13.5" fill="#222">Câu 2 không nhắc "Chí Phèo" → lọc theo câu hỏi dễ cắt nhầm.</text>
+<path d="M 560 294 L 560 328" fill="none" stroke="#4B7F52" stroke-width="2.2" marker-end="url(#AG3)"/>
+<text x="572" y="316" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-style="italic" font-size="13.2" fill="#4B7F52">ý tưởng: chèn lớp lọc tinh ở giữa</text>
+<rect x="0" y="332" width="1120" height="130" rx="12" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.6"/>
+<text x="20" y="359" text-anchor="start" font-family="STIX Two Text" font-size="16" fill="#222"><tspan font-weight="700" fill="#1E3A24">Flow mới (Bài toán của nhóm):</tspan><tspan fill="#333"> chèn Bộ nén vào giữa</tspan></text>
+<rect x="18" y="376" width="152" height="68" rx="8" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.2"/>
+<g transform="translate(27.0,401.0) scale(0.75)" fill="none" stroke="#2B6CB0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+  <circle cx="12" cy="7" r="4" /></g>
+<text x="52" y="404" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="13.2" fill="#222">Người dùng hỏi</text>
+<text x="52" y="424" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">câu 2 bước</text>
+<path d="M 172 410 L 186 410" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<rect x="188" y="376" width="140" height="68" rx="8" fill="#F4F4F4" stroke="#555" stroke-width="1.2"/>
+<g transform="translate(197.0,401.0) scale(0.75)" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" />
+  <path d="m21 21-4.3-4.3" /></g>
+<text x="222" y="404" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="13.2" fill="#222">Bộ tìm kiếm</text>
+<text x="222" y="424" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">20 đoạn</text>
+<path d="M 330 410 L 410 410" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<text x="370" y="400" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#B83227">20 đoạn gốc</text>
+<rect x="412" y="376" width="274" height="68" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="2.4"/>
+<g transform="translate(427.0,399.0) scale(0.9166666666666666)" fill="none" stroke="#4B7F52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></g>
+<text x="458" y="404" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#1E3A24">Bộ nén</text>
+<text x="458" y="424" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#2F5E36">lọc cấp câu, giữ bằng chứng</text>
+<path d="M 688 410 L 776 410" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<text x="732" y="400" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#4B7F52">các câu gọn</text>
+<text x="732" y="424" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#4B7F52">(đủ bằng chứng)</text>
+<rect x="778" y="376" width="146" height="68" rx="8" fill="#FEF1E6" stroke="#C05621" stroke-width="1.2"/>
+<g transform="translate(787.0,401.0) scale(0.75)" fill="none" stroke="#C05621" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" /></g>
+<text x="812" y="404" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="13.2" fill="#222">Ghép prompt</text>
+<text x="812" y="424" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">đã nén gọn</text>
+<path d="M 926 410 L 942 410" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#A3)"/>
+<rect x="944" y="376" width="158" height="68" rx="8" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.2"/>
+<g transform="translate(953.0,401.0) scale(0.75)" fill="none" stroke="#B7791F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8" />
+  <rect width="16" height="12" x="4" y="8" rx="2" />
+  <path d="M2 14h2" />
+  <path d="M20 14h2" />
+  <path d="M15 13v2" />
+  <path d="M9 13v2" /></g>
+<text x="978" y="404" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="13.2" fill="#222">LLM trả lời</text>
+<text x="978" y="424" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">như ChatGPT</text>
+<rect x="0" y="472" width="1120" height="44" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="16" y="490" text-anchor="start" font-family="STIX Two Text" font-size="12.2" fill="#333"><tspan font-weight="700" fill="#222">Đầu vào:</tspan> câu hỏi nhiều bước + 20 đoạn tìm được   <tspan fill="#94A3B8">|</tspan>   <tspan font-weight="700" fill="#222">Đầu ra:</tspan> tập câu nguyên văn đã lọc (giữ đủ bằng chứng)</text>
+<text x="16" y="508" text-anchor="start" font-family="STIX Two Text" font-size="12.2" fill="#333"><tspan font-weight="700" fill="#222">Phạm vi:</tspan> chỉ nén khối ngữ cảnh (không sửa bộ tìm kiếm, không sửa câu hỏi, không viết lại câu hay huấn luyện lại LLM)</text>
+</svg>
+        <div class="caption" style="margin-top:4px;">Số liệu 40/50 câu: nhóm tự chạy xếp hạng 20 đoạn bằng bge-m3 theo câu hỏi gốc trên 50 câu dev đầu của MuSiQue; nếu cắt sớm đúng top 2 đến 4 đoạn bằng chứng thì 40/50 câu (80%) bị thiếu.</div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>2 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="3">
+      <div class="sec-note">1. Giới thiệu &amp; động lực</div>
+      <h1 class="title">Ý nghĩa của nén prompt</h1>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 470" width="100%" height="460">
+<defs><marker id="A3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333"/></marker></defs>
+<rect x="0" y="12" width="358" height="384" rx="12" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.4"/>
+<g transform="translate(18.0,32.0) scale(0.95)" fill="none" stroke="#4B7F52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6" />
+  <path d="M18.09 10.37A6 6 0 1 1 10.34 18" />
+  <path d="M7 6h1v4" />
+  <path d="m16.71 13.88.7.71-2.82 2.82" /></g>
+<text x="52" y="42" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.2" fill="#4B7F52">1. Giảm chi phí &amp; độ trễ</text>
+<text x="52" y="60" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">ít token vào hơn, phản hồi nhanh hơn</text>
+<text x="22" y="98" text-anchor="start" font-family="STIX Two Text" font-size="11.8" fill="#444">Đọc nguyên 20 đoạn</text>
+<rect x="22" y="104" width="314" height="22" rx="4" fill="#CBD5E1" stroke="#94A3B8" stroke-width="1"/>
+<text x="179" y="119" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#334155">100% token gốc</text>
+<text x="22" y="144" text-anchor="start" font-family="STIX Two Text" font-size="11.8" fill="#444">Sau khi nén</text>
+<rect x="22" y="150" width="44" height="22" rx="4" fill="#4B7F52" stroke="#4B7F52" stroke-width="1"/>
+<text x="74" y="166" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12.2" fill="#4B7F52">14% token (cắt 86%)</text>
+<rect x="20" y="198" width="318" height="74" rx="8" fill="#fff" stroke="#4B7F52" stroke-width="1.2"/>
+<text x="179" y="232" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="22" fill="#4B7F52">75.5% đến 79.4%</text>
+<text x="179" y="256" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">tiết kiệm chi phí bước LLM đọc cuối</text>
+<text x="22" y="302" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">Giá API và thời gian xử lý tỷ lệ thuận</text>
+<text x="22" y="324" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">với số token đưa vào LLM.</text>
+<text x="22" y="376" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="10.8" fill="#666">Nguồn: bộ câu hỏi nhiều bước MuSiQue (IterCOMP, 2026)</text>
+<rect x="381" y="12" width="358" height="384" rx="12" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.4"/>
+<g transform="translate(399.0,32.0) scale(0.95)" fill="none" stroke="#2B6CB0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+  <polyline points="16 7 22 7 22 13" /></g>
+<text x="433" y="42" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.2" fill="#2B6CB0">2. Giảm nhiễu &amp; ảo giác, tăng F1</text>
+<text x="433" y="60" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">bỏ đoạn thừa giúp LLM tập trung hơn</text>
+<text x="479" y="108" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#555">19.92</text>
+<rect x="445" y="116" width="68" height="54" rx="4" fill="#94A3B8" stroke="#64748B" stroke-width="1"/>
+<text x="479" y="185" text-anchor="middle" font-family="STIX Two Text" font-size="11.5" fill="#444">Đọc nguyên</text>
+<rect x="522" y="112" width="64" height="22" rx="11" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.1"/>
+<text x="554" y="127" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#1E3A24">+7.44 F1</text>
+<text x="629" y="88" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#2B6CB0">27.36</text>
+<rect x="595" y="96" width="68" height="74" rx="4" fill="#2B6CB0" stroke="#2B6CB0" stroke-width="1"/>
+<text x="629" y="185" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#2B6CB0">Bản nén</text>
+<rect x="401" y="198" width="318" height="74" rx="8" fill="#fff" stroke="#2B6CB0" stroke-width="1.2"/>
+<text x="560" y="223" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#2B6CB0">Context rot &amp; Lost in the Middle</text>
+<text x="560" y="244" text-anchor="middle" font-family="STIX Two Text" font-size="12.2" fill="#444">Ngữ cảnh dài nhiều nhiễu làm loãng chú ý,</text>
+<text x="560" y="261" text-anchor="middle" font-family="STIX Two Text" font-size="12.2" fill="#444">LLM dễ nhầm lẫn hoặc ảo giác.</text>
+<text x="403" y="302" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">Trên bộ câu hỏi nhiều bước, đọc ít token</text>
+<text x="403" y="324" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">hơn nhưng độ chính xác lại tăng rõ rệt.</text>
+<text x="403" y="376" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="10.8" fill="#666">Nguồn: Liu et al. (2024), Chroma, MuSiQue (IterCOMP)</text>
+<rect x="762" y="12" width="358" height="384" rx="12" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.4"/>
+<g transform="translate(780.0,32.0) scale(0.95)" fill="none" stroke="#B7791F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" />
+  <path d="M8.12 8.12 12 12" />
+  <path d="M20 4 8.12 15.88" />
+  <circle cx="6" cy="18" r="3" />
+  <path d="M14.8 14.8 20 20" /></g>
+<text x="814" y="42" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.2" fill="#B7791F">3. Cửa sổ 1M token vẫn cần nén</text>
+<text x="814" y="60" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">nhu cầu nén đúng trong hệ thống thực</text>
+<text x="784" y="102" text-anchor="start" font-family="STIX Two Text" font-size="11.8" fill="#444">Ngưỡng tự nén mặc định của Claude Code:</text>
+<rect x="784" y="118" width="126" height="28" rx="4" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.1"/>
+<text x="847" y="136" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11" fill="#1E3A24">vùng hiệu quả</text>
+<rect x="910" y="118" width="188" height="28" rx="4" fill="#FEE2E2" stroke="#B83227" stroke-width="1.1"/>
+<text x="1004" y="136" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11" fill="#B83227">tốn kém + loãng chú ý</text>
+<text x="784" y="165" text-anchor="start" font-family="STIX Two Text" font-size="11" fill="#666">0</text>
+<text x="910" y="165" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#B7791F">400K</text>
+<text x="1098" y="165" text-anchor="end" font-family="STIX Two Text" font-size="11" fill="#666">1M token</text>
+<text x="941" y="184" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#666">chủ động nén sớm dù model hỗ trợ 1M</text>
+<rect x="782" y="198" width="318" height="74" rx="8" fill="#fff" stroke="#B7791F" stroke-width="1.2"/>
+<text x="941" y="223" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#B7791F">Nén lặp ẩu dễ mất ngữ cảnh gốc</text>
+<text x="941" y="244" text-anchor="middle" font-family="STIX Two Text" font-size="12.2" fill="#444">Tóm tắt lặp nhiều lần trong phiên dài</text>
+<text x="941" y="261" text-anchor="middle" font-family="STIX Two Text" font-size="12.2" fill="#444">dễ làm rơi yêu cầu và bằng chứng ban đầu.</text>
+<text x="784" y="302" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">Vấn đề thực tế không phải nén cho ngắn,</text>
+<text x="784" y="324" text-anchor="start" font-family="STIX Two Text" font-size="12.8" fill="#333">mà là nén gọn mà giữ đúng bằng chứng.</text>
+<text x="784" y="376" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#666">Thực tế vận hành Claude Code (auto-compact 400K)</text>
+<rect x="0" y="412" width="1120" height="46" rx="10" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.5"/>
+<text x="560" y="440" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E3A24">Nén prompt vừa giảm chi phí vừa tăng độ chính xác, miễn là không đánh rơi bằng chứng.</text>
+</svg>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>3 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="4">
+      <div class="sec-note">2. Mô tả bài toán</div>
+      <h1 class="title">Vấn đề của các cách làm hiện có</h1>
+      <p class="lead" style="margin-bottom:8px;">Ví dụ minh họa (mô phỏng cấu trúc 20 đoạn): <em>"Năm tác giả truyện ngắn 'Chí Phèo' ra đời, quê ông thuộc tỉnh nào?"</em> (đáp án: <strong>Hà Nam</strong>)</p>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 470" width="100%" height="425">
+<defs><marker id="A3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333"/></marker></defs>
+<rect x="0" y="0" width="358" height="370" rx="10" fill="#F7F7F7" stroke="#888" stroke-width="1.4"/>
+<g transform="translate(18.0,19.0) scale(0.95)" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3a2 2 0 0 1-2-2V2" />
+  <path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z" />
+  <path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8" /></g>
+<text x="50" y="30" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#555">A. Đưa nguyên 20 đoạn</text>
+<text x="50" y="48" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#555">không nén</text>
+<rect x="20" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="36" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="52" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="68" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="84" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="100" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="116" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="132" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="148" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="164" y="68" width="13" height="24" rx="2" fill="#9EC5F0" stroke="#2B6CB0" stroke-width="1.3"/>
+<rect x="180" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="196" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="212" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="228" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="244" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="260" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="276" y="68" width="13" height="24" rx="2" fill="#F6B987" stroke="#C05621" stroke-width="1.3"/>
+<rect x="292" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="308" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="324" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<line x1="16" y1="106" x2="342" y2="106" stroke="#DDD"/>
+<text x="18" y="128" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Token đưa LLM</text>
+<text x="340" y="128" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#B83227">1,703</text>
+<line x1="16" y1="142" x2="342" y2="142" stroke="#DDD"/>
+<text x="18" y="164" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#555">Đủ số câu bằng chứng</text>
+<text x="340" y="164" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đủ, nhưng lẫn 18 đoạn nhiễu</text>
+<line x1="16" y1="178" x2="342" y2="178" stroke="#DDD"/>
+<text x="18" y="200" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Gọi LLM khi nén</text>
+<text x="340" y="200" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">0</text>
+<rect x="12" y="232" width="334" height="124" rx="8" fill="#fff" stroke="#B83227" stroke-width="1.2"/>
+<g transform="translate(24.0,248.0) scale(0.8333333333333334)" fill="none" stroke="#B83227" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></g>
+<text x="52" y="263" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#B83227">Vấn đề</text>
+<foreignObject x="26" y="272" width="306" height="82">
+  <div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:13px; line-height:1.48; color:#333; text-align:justify;">Mỗi câu hỏi tốn tới <strong style="color:#B83227;">1,703 token</strong> (94% câu thừa), tăng chi phí và làm LLM loãng chú ý. <em>(Tham chiếu bài gốc trên tập MuSiQue: không nén F1 chỉ đạt <strong style="color:#B83227;">19.92</strong>.)</em></div>
+</foreignObject>
+<rect x="378" y="0" width="358" height="370" rx="10" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.4"/>
+<g transform="translate(396.0,19.0) scale(0.95)" fill="none" stroke="#2B6CB0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></g>
+<text x="428" y="30" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="14.8" fill="#2B6CB0">B. Nén một lần (vd. RECOMP-Ext)</text>
+<text x="428" y="48" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#555">chọn câu giống câu hỏi nhất</text>
+<rect x="398" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="414" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="430" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="446" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="462" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="478" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="494" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="510" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="526" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="542" y="68" width="13" height="24" rx="2" fill="#9EC5F0" stroke="#2B6CB0" stroke-width="1.3"/>
+<rect x="558" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="574" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="590" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="606" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="622" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="638" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="654" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#C05621" stroke-width="1.3"/>
+<path d="M 653 66 L 668 94 M 668 66 L 653 94" stroke="#B83227" stroke-width="2"/>
+<rect x="670" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="686" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="702" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<line x1="394" y1="106" x2="720" y2="106" stroke="#DDD"/>
+<text x="396" y="128" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Token đưa LLM</text>
+<text x="718" y="128" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">153</text>
+<line x1="394" y1="142" x2="720" y2="142" stroke="#DDD"/>
+<text x="396" y="164" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#555">Đủ số câu bằng chứng</text>
+<text x="718" y="164" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#B83227">Thiếu câu "Nam Cao sinh …"</text>
+<line x1="394" y1="178" x2="720" y2="178" stroke="#DDD"/>
+<text x="396" y="200" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Gọi LLM khi nén</text>
+<text x="718" y="200" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">0</text>
+<rect x="390" y="232" width="334" height="124" rx="8" fill="#fff" stroke="#B83227" stroke-width="1.2"/>
+<g transform="translate(402.0,248.0) scale(0.8333333333333334)" fill="none" stroke="#B83227" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></g>
+<text x="430" y="263" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#B83227">Vấn đề</text>
+<foreignObject x="404" y="272" width="306" height="82">
+  <div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:13px; line-height:1.48; color:#333; text-align:justify;">Câu hỏi chỉ nhắc "Chí Phèo", không nhắc tên "Nam Cao" nên câu quê ông bị chấm thấp (<strong style="color:#B83227;">hạng 9/38</strong>) và bị bỏ ngay sau lượt lọc. Thiếu bằng chứng bước 2, LLM không biết quê.</div>
+</foreignObject>
+<rect x="756" y="0" width="358" height="370" rx="10" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.4"/>
+<g transform="translate(774.0,19.0) scale(0.95)" fill="none" stroke="#4B7F52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4" />
+  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+  <path d="m7 22-4-4 4-4" />
+  <path d="M21 13v1a4 4 0 0 1-4 4H3" /></g>
+<text x="806" y="30" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#1E3A24">C. Nén lặp (IterCOMP)</text>
+<text x="806" y="48" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#555">hỏi thêm câu phụ cho bước còn thiếu</text>
+<rect x="776" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="792" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="808" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="824" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="840" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="856" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="872" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="888" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="904" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="920" y="68" width="13" height="24" rx="2" fill="#9EC5F0" stroke="#2B6CB0" stroke-width="1.3"/>
+<rect x="936" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="952" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="968" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="984" y="68" width="13" height="24" rx="2" fill="#BBB" stroke="#888" stroke-width="1.3"/>
+<rect x="1000" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="1016" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="1032" y="68" width="13" height="24" rx="2" fill="#F6B987" stroke="#C05621" stroke-width="1.3"/>
+<rect x="1048" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="1064" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<rect x="1080" y="68" width="13" height="24" rx="2" fill="#fff" stroke="#CCC" stroke-width="1.3"/>
+<line x1="772" y1="106" x2="1098" y2="106" stroke="#DDD"/>
+<text x="774" y="128" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Token đưa LLM</text>
+<text x="1096" y="128" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">250</text>
+<line x1="772" y1="142" x2="1098" y2="142" stroke="#DDD"/>
+<text x="774" y="164" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#555">Đủ số câu bằng chứng</text>
+<text x="1096" y="164" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đủ (vòng 2 tìm ra câu Nam Cao)</text>
+<line x1="772" y1="178" x2="1098" y2="178" stroke="#DDD"/>
+<text x="774" y="200" text-anchor="start" font-family="STIX Two Text" font-size="13" fill="#555">Gọi LLM khi nén</text>
+<text x="1096" y="200" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">2 lần</text>
+<rect x="768" y="232" width="334" height="124" rx="8" fill="#fff" stroke="#4B7F52" stroke-width="1.2"/>
+<g transform="translate(780.0,248.0) scale(0.8333333333333334)" fill="none" stroke="#4B7F52" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6" /></g>
+<text x="808" y="263" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#2F5E36">Ưu điểm</text>
+<foreignObject x="782" y="272" width="306" height="82">
+  <div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:13px; line-height:1.48; color:#333; text-align:justify;">Giảm từ 1,703 xuống <strong style="color:#2F5E36;">250 token (-85%)</strong>, giữ đủ bằng chứng nhờ sinh câu hỏi phụ tìm bước 2. <em>(Tham chiếu bài gốc trên tập MuSiQue: F1 tăng lên <strong style="color:#2F5E36;">27.36</strong>.)</em></div>
+</foreignObject>
+<rect x="0" y="384" width="13" height="18" rx="2" fill="#9EC5F0" stroke="#2B6CB0"/>
+<text x="20" y="398" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#444">câu của đoạn "Chí Phèo" được giữ</text>
+<rect x="250" y="384" width="13" height="18" rx="2" fill="#F6B987" stroke="#C05621"/>
+<text x="270" y="398" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#444">câu "Nam Cao sinh …" được giữ</text>
+<rect x="470" y="384" width="13" height="18" rx="2" fill="#BBB" stroke="#888"/>
+<text x="490" y="398" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#444">đoạn nhiễu bị kéo vào</text>
+<rect x="650" y="384" width="13" height="18" rx="2" fill="#fff" stroke="#CCC"/>
+<text x="670" y="398" text-anchor="start" font-family="STIX Two Text" font-size="12.5" fill="#444">bị bỏ</text>
+<rect x="110" y="418" width="900" height="44" rx="10" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.8"/>
+<text x="560" y="446" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#1E3A24">Cần: giữ đủ câu như cách C, nhưng ít câu thừa và ít lần gọi LLM hơn</text>
+</svg>
+        <div class="caption">Cột B và C chạy thật trên ví dụ Chí Phèo bằng cách chấm của IterCOMP (bge-m3, mỗi vòng giữ 10% câu điểm cao nhất). Vòng 2 dùng câu hỏi phụ "Nam Cao sinh ra ở đâu?" do nhóm viết thay LLM. F1 19.92 là của cách A trên MuSiQue, theo bài IterCOMP.</div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>4 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="5">
+      <div class="sec-note">3. Các hướng tiếp cận liên quan</div>
+      <h1 class="title">Bốn nhánh phương pháp nén prompt</h1>
+      <p class="lead" style="margin-bottom:8px;">Ví dụ minh họa (mô phỏng cấu trúc 20 đoạn): <em>"Năm tác giả truyện ngắn 'Chí Phèo' ra đời, quê ông thuộc tỉnh nào?"</em> (đáp án: <strong>Hà Nam</strong>)</p>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 440" width="100%" height="410">
+<defs><marker id="A6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333"/></marker></defs>
+<rect x="4" y="0" width="266" height="360" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="16" y="14" width="242" height="54" rx="8" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+<text x="137.0" y="38" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">1. Xóa bớt từ</text>
+<text x="137.0" y="58" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#444">token-level (LLMLingua-2)</text>
+<text x="18" y="94" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Ví dụ</text>
+<rect x="16" y="102" width="242" height="128" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<text x="137.0" y="128" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#333">"Ông sinh năm 1915 tại làng</text>
+<text x="137.0" y="155" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#333">Đại Hoàng, phủ Lý Nhân."</text>
+<text x="137.0" y="182" text-anchor="middle" font-family="STIX Two Text" font-size="16" fill="#333">↓</text>
+<text x="137.0" y="209" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#222">"Ông sinh 1915 Đại Hoàng Lý Nhân"</text>
+<text x="137.0" y="262" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#2F6B3B">Ưu: nhanh, không cần LLM lớn</text>
+<text x="137.0" y="300" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">Nhược: không xem câu hỏi,</text>
+<text x="137.0" y="321" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">17 đoạn nhiễu vẫn còn, chỉ ngắn lại</text>
+<rect x="282" y="0" width="266" height="360" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="294" y="14" width="242" height="54" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+<text x="415.0" y="38" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">2. Lọc câu một lần</text>
+<text x="415.0" y="58" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#444">theo câu hỏi (LongLLMLingua, RECOMP-Ext)</text>
+<text x="296" y="94" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Ví dụ</text>
+<rect x="294" y="102" width="242" height="128" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<text x="415.0" y="128" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#333">so với câu hỏi "Chí Phèo … tỉnh nào?"</text>
+<text x="415.0" y="155" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#333">"Ông sinh năm 1915 …"</text>
+<text x="415.0" y="182" text-anchor="middle" font-family="STIX Two Text" font-size="16" fill="#333">↓</text>
+<text x="415.0" y="209" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13" fill="#B83227">không có chữ "Chí Phèo" nên bị bỏ</text>
+<text x="415.0" y="262" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#2F6B3B">Ưu: bỏ được phần lớn nhiễu</text>
+<text x="415.0" y="300" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">Nhược: mất đoạn cầu nối</text>
+<text x="415.0" y="321" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">ở bước 2 và bước 3</text>
+<rect x="560" y="0" width="266" height="360" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="572" y="14" width="242" height="54" rx="8" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+<text x="693.0" y="38" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">3. Viết lại hoặc nén thành vector</text>
+<text x="693.0" y="58" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#444">RECOMP-Abs, 500xCompressor</text>
+<text x="574" y="94" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Ví dụ</text>
+<rect x="572" y="102" width="242" height="128" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<text x="693.0" y="128" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#333">20 đoạn</text>
+<text x="693.0" y="155" text-anchor="middle" font-family="STIX Two Text" font-size="16" fill="#333">↓</text>
+<text x="693.0" y="182" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#222">"Nam Cao quê ở Hà Nam."</text>
+<text x="693.0" y="209" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#666">(câu do mô hình tự viết)</text>
+<text x="693.0" y="262" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#2F6B3B">Ưu: prompt rất ngắn</text>
+<text x="693.0" y="300" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">Nhược: câu mới, khó kiểm chứng,</text>
+<text x="693.0" y="321" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">dạng vector phải sửa Reader</text>
+<rect x="838" y="0" width="266" height="360" rx="8" fill="#F4FAF5" stroke="#4B7F52" stroke-width="2"/>
+<rect x="850" y="14" width="242" height="54" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+<text x="971.0" y="38" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">4. Lọc lặp theo từng bước</text>
+<text x="971.0" y="58" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#444">IterCOMP</text>
+<text x="852" y="94" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Ví dụ</text>
+<rect x="850" y="102" width="242" height="128" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<text x="971.0" y="128" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#333">vòng 2 hỏi "Nam Cao sinh ra ở đâu?"</text>
+<text x="971.0" y="155" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#333">"Ông sinh năm 1915 …"</text>
+<text x="971.0" y="182" text-anchor="middle" font-family="STIX Two Text" font-size="16" fill="#333">↓</text>
+<text x="971.0" y="209" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13" fill="#2F6B3B">khớp câu hỏi phụ nên được giữ</text>
+<text x="971.0" y="262" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#2F6B3B">Ưu: đủ 3 bước, không huấn luyện</text>
+<text x="971.0" y="300" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-size="13.5" fill="#B83227">Nhược: mỗi vòng thêm 1 lời gọi LLM</text>
+<path d="M 971.0 362 L 971.0 392" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#A6)"/>
+<text x="1110" y="418" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#1E3A24">Nhóm chọn nhánh 4 (IterCOMP) làm nền để cải tiến ở §5</text>
+</svg>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>5 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="6">
+      <div class="sec-note">4. Dữ liệu</div>
+      <h1 class="title">Dữ liệu thử nghiệm</h1>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 436" width="100%" height="430">
+<rect x="0" y="0" width="268" height="426" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="12" y="12" width="244" height="56" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+<text x="134.0" y="36" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#222">MuSiQue</text>
+<text x="134.0" y="56" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.3" fill="#444">tiếng Anh, 2 đến 4 bước, 20 đoạn</text>
+<text x="14" y="90" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Câu hỏi mẫu thật</text>
+<rect x="12" y="98" width="244" height="158" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<foreignObject x="20" y="106" width="228" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:11.8px; line-height:1.36; color:#222; text-align:center; display:flex; align-items:center; justify-content:center; height:100%;"><div><em>"Where was the film The Beach filmed in the country where Ercole Manfredi died?"</em></div></div></foreignObject>
+<text x="134.0" y="244" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đáp án: Koh Phi Phi (3 bước)</text>
+<text x="14" y="280" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Dùng để</text>
+<foreignObject x="14" y="286" width="240" height="44"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Tái lập bài gốc IterCOMP và so sánh trên câu hỏi khó 2 đến 4 bước.</div></foreignObject>
+<text x="14" y="348" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Số câu</text>
+<foreignObject x="14" y="354" width="240" height="64"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Toàn bộ 2,417 câu tập dev.</div></foreignObject>
+<rect x="284" y="0" width="268" height="426" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="296" y="12" width="244" height="56" rx="8" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.4"/>
+<text x="418.0" y="36" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#222">2WikiMultiHopQA</text>
+<text x="418.0" y="56" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.3" fill="#444">tiếng Anh, 2 đến 4 bước, 10 đoạn</text>
+<text x="298" y="90" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Câu hỏi mẫu thật</text>
+<rect x="296" y="98" width="244" height="158" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<foreignObject x="304" y="106" width="228" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:11.8px; line-height:1.36; color:#222; text-align:center; display:flex; align-items:center; justify-content:center; height:100%;"><div><em>"When was the director of film Mr. Moto Takes A Chance born?"</em></div></div></foreignObject>
+<text x="418.0" y="244" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đáp án: December 13, 1903</text>
+<text x="298" y="280" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Dùng để</text>
+<foreignObject x="298" y="286" width="240" height="44"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Hoàn thiện đủ 3 bộ tiếng Anh của bài gốc (bắc cầu và so sánh).</div></foreignObject>
+<text x="298" y="348" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Số câu</text>
+<foreignObject x="298" y="354" width="240" height="64"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Toàn bộ 12,576 câu tập dev.</div></foreignObject>
+<rect x="568" y="0" width="268" height="426" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="580" y="12" width="244" height="56" rx="8" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+<text x="702.0" y="36" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#222">HotpotQA &amp; HotpotQA-VN</text>
+<text x="702.0" y="56" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.3" fill="#444">song ngữ Anh/Việt, 2 bước, 10 đoạn</text>
+<text x="582" y="90" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Câu hỏi mẫu thật</text>
+<rect x="580" y="98" width="244" height="158" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<foreignObject x="588" y="106" width="228" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:11.8px; line-height:1.36; color:#222; text-align:center; display:flex; align-items:center; justify-content:center; height:100%;"><div><em>"Who was the writer of These Boots Are Made for Walkin' and who died in 2007?"</em><br/><em>"Ai là tác giả bài hát These Boots Are Made for Walkin' và đã qua đời năm 2007?"</em></div></div></foreignObject>
+<text x="702.0" y="244" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đáp án: Lee Hazlewood</text>
+<text x="582" y="280" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Dùng để</text>
+<foreignObject x="582" y="286" width="240" height="44"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">So sánh tiếng Anh với tiếng Việt trên cùng câu hỏi.</div></foreignObject>
+<text x="582" y="348" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Số câu</text>
+<foreignObject x="582" y="354" width="240" height="64"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Toàn bộ 6,300 cặp đối chiếu; bản Việt lấy đáp án qua mã câu hỏi.</div></foreignObject>
+<rect x="852" y="0" width="268" height="426" rx="8" fill="#FAFAFA" stroke="#CFCFCF" stroke-width="1.4"/>
+<rect x="864" y="12" width="244" height="56" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+<text x="986.0" y="36" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15.5" fill="#222">VIMQA</text>
+<text x="986.0" y="56" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.3" fill="#444">tiếng Việt gốc, 2 bước, 10 đoạn</text>
+<text x="866" y="90" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Câu hỏi mẫu thật</text>
+<rect x="864" y="98" width="244" height="158" rx="6" fill="#FFFFFF" stroke="#DDD" stroke-width="1"/>
+<foreignObject x="872" y="106" width="228" height="120"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:11.8px; line-height:1.36; color:#222; text-align:center; display:flex; align-items:center; justify-content:center; height:100%;"><div><em>"Người có con trai là Hugues Capet chào đời tại đâu?"</em></div></div></foreignObject>
+<text x="986.0" y="244" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Đáp án: Paris</text>
+<text x="866" y="280" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Dùng để</text>
+<foreignObject x="866" y="286" width="240" height="44"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Kiểm tra thêm trên câu hỏi viết gốc bằng tiếng Việt.</div></foreignObject>
+<text x="866" y="348" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#777">Số câu</text>
+<foreignObject x="866" y="354" width="240" height="64"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:'STIX Two Text',serif; font-size:12.6px; line-height:1.36; color:#222; text-align:justify;">Giữ 329 trên 1,003 câu validation.<div style="font-style:italic; font-size:11.5px; color:#B83227; margin-top:4px; text-align:left;">đã loại 38% câu 1 đoạn, 30% câu có/không</div></div></foreignObject>
+</svg>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>6 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="7">
+      <div class="sec-note">5. Mô hình &amp; phương pháp dự kiến</div>
+      <h1 class="title">Cơ chế lặp &amp; chấm điểm kép của IterCOMP</h1>
+
+      <div class="content" style="justify-content:center; gap:6px;">
+        <svg viewBox="0 0 1120 314" width="100%" height="310">
+<defs><marker id="A7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333"/></marker><marker id="AG7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#4B7F52"/></marker><marker id="AO7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#C05621"/></marker></defs>
+<text x="0" y="14" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#555">1. Tổng quan</text>
+<rect x="0" y="22" width="205" height="42" rx="8" fill="#F4F4F4" stroke="#777" stroke-width="1.4"/>
+<text x="102.5" y="48" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#222">Câu hỏi + 20 đoạn</text>
+<path d="M 207 43 L 245 43" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="248" y="22" width="324" height="42" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="2"/>
+<text x="410" y="48" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E3A24">Vòng lặp nén IterCOMP (1 đến 5 vòng)</text>
+<path d="M 574 43 L 612 43" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="615" y="22" width="175" height="42" rx="8" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.4"/>
+<text x="702.5" y="48" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#1E40AF">Prompt đã nén</text>
+<path d="M 792 43 L 830 43" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="833" y="22" width="165" height="42" rx="8" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.4"/>
+<text x="915.5" y="48" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#78490E">Reader LLM</text>
+<path d="M 1000 43 L 1034 43" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="1037" y="22" width="83" height="42" rx="21" fill="#FADBD8" stroke="#B83227" stroke-width="1.4"/>
+<text x="1078.5" y="48" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#7A2018">Đáp án</text>
+<path d="M 260 64 L 14 86" fill="none" stroke="#4B7F52" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="4 3"/>
+<path d="M 560 64 L 1106 86" fill="none" stroke="#4B7F52" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="4 3"/>
+<rect x="0" y="86" width="1120" height="224" rx="12" fill="#F4FAF5" stroke="#4B7F52" stroke-width="1.6"/>
+<text x="16" y="108" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#1E3A24">2. Bên trong vòng lặp nén (tối đa 5 vòng)</text>
+<rect x="16" y="128" width="176" height="70" rx="8" fill="#FFFFFF" stroke="#777" stroke-width="1.4"/>
+<text x="104" y="150" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#222">Các câu từ 20 đoạn</text>
+<text x="104" y="166" text-anchor="middle" font-family="STIX Two Text" font-size="11.5" fill="#777">+</text>
+<text x="104" y="184" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#2B6CB0">Truy vấn vòng này</text>
+<text x="126" y="213" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#555">vòng 1: câu hỏi gốc</text>
+<path d="M 194 163 L 230 163" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="232" y="128" width="186" height="70" rx="8" fill="#FEF6DA" stroke="#B7791F" stroke-width="1.6"/>
+<text x="325" y="156" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">Chấm &amp; lọc (bge-m3)</text>
+<text x="325" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#555">chấm từng câu, lấy top 10%</text>
+<path d="M 420 163 L 466 163" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<text x="443" y="154" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#555">câu mới</text>
+<rect x="468" y="128" width="194" height="70" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.8"/>
+<text x="565" y="156" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E3A24">Tập bằng chứng tích lũy</text>
+<text x="565" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#2F5E36">gộp câu mới vào vòng trước</text>
+<path d="M 602 128 C 602 103, 528 103, 528 124" fill="none" stroke="#4B7F52" stroke-width="1.5" marker-end="url(#AG7)"/>
+<text x="565" y="102" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#4B7F52">cộng dồn qua mỗi vòng</text>
+<path d="M 664 163 L 706 163" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#A7)"/>
+<rect x="708" y="128" width="202" height="70" rx="8" fill="#EAF3FD" stroke="#2B6CB0" stroke-width="1.6"/>
+<text x="809" y="152" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E40AF">LLM Controller (JSON)</text>
+<text x="809" y="171" text-anchor="middle" font-family="STIX Two Text" font-size="12" fill="#333">Đối chiếu câu hỏi gốc:</text>
+<text x="809" y="188" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#2B6CB0">đã đủ để trả lời chưa?</text>
+<path d="M 912 163 L 978 163" fill="none" stroke="#4B7F52" stroke-width="1.8" marker-end="url(#AG7)"/>
+<text x="945" y="152" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#4B7F52">Đủ</text>
+<text x="945" y="179" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="10.5" fill="#4B7F52">(hoặc vòng 5)</text>
+<rect x="980" y="133" width="124" height="60" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.6"/>
+<text x="1042" y="158" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#1E3A24">Prompt nén</text>
+<text x="1042" y="177" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#2F5E36">→ Reader LLM</text>
+<path d="M 809 198 L 809 232" fill="none" stroke="#C05621" stroke-width="1.8" marker-end="url(#AO7)"/>
+<text x="820" y="220" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="11.5" fill="#C05621">Chưa đủ</text>
+<rect x="689" y="234" width="240" height="48" rx="8" fill="#FEF1E6" stroke="#C05621" stroke-width="1.6"/>
+<text x="809" y="255" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#7B341E">Sinh câu hỏi phụ</text>
+<text x="809" y="272" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#C05621">hỏi thêm cho bước còn thiếu</text>
+<path d="M 689 258 L 54 258 L 54 200" fill="none" stroke="#C05621" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#AO7)"/>
+<text x="372" y="277" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.8" fill="#C05621">câu hỏi phụ trở thành truy vấn của vòng sau (lặp lại để gom thêm bằng chứng)</text>
+</svg>
+        <div style="font-size:12.5px; font-weight:700; color:#555; margin-top:2px;">3. Chi tiết chấm điểm kép &amp; ngưỡng lọc của bge-m3</div>
+        <div class="cols-2" style="gap:34px; align-items:center;">
+          <!-- Left SVG: Dual scoring -->
+          <div>
+            <svg viewBox="0 0 510 195" width="100%" height="136">
+              <defs>
+                <marker id="arr11" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L10 5 L0 9 z" fill="#333"/>
+                </marker>
+              </defs>
+              <rect x="12" y="68" width="98" height="56" rx="8" fill="#FDE68A" stroke="#B7791F" stroke-width="1.4"/>
+              <text x="61" y="93" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#222">bge-m3</text>
+              <text x="61" y="112" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#555">câu hỏi + câu</text>
+
+              <!-- Upper Semantic Branch (Blue) -->
+              <path d="M 112 82 L 165 44 L 190 44" fill="none" stroke="#2B6CB0" stroke-width="1.6" marker-end="url(#arr11)"/>
+              <rect x="198" y="16" width="175" height="56" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+              <text x="285" y="40" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E40AF">Điểm ngữ nghĩa</text>
+              <text x="285" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#2B6CB0">hai câu có cùng ý không</text>
+
+              <!-- Lower Lexical Branch (Apricot) -->
+              <path d="M 112 110 L 165 148 L 190 148" fill="none" stroke="#C05621" stroke-width="1.6" marker-end="url(#arr11)"/>
+              <rect x="198" y="120" width="175" height="56" rx="8" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+              <text x="285" y="144" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7B341E">Điểm từ khóa</text>
+              <text x="285" y="164" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#C05621">có chung tên riêng, từ khóa không</text>
+
+              <!-- Merge at weighted + circle -->
+              <path d="M 375 44 L 408 79" fill="none" stroke="#2B6CB0" stroke-width="1.5" marker-end="url(#arr11)"/>
+              <text x="401" y="54" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#2B6CB0">60%</text>
+              <path d="M 375 148 L 408 113" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arr11)"/>
+              <text x="399" y="146" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#C05621">40%</text>
+
+              <circle cx="422" cy="96" r="15" fill="#FADBD8" stroke="#B83227" stroke-width="1.5"/>
+              <text x="422" y="102" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="16" fill="#222">+</text>
+              <line x1="437" y1="96" x2="462" y2="96" stroke="#333" stroke-width="1.5" marker-end="url(#arr11)"/>
+              <text x="488" y="93" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#222">Điểm</text><text x="488" y="109" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#222">kép</text>
+            </svg>
+          </div>
+
+          <!-- Right SVG: Percentile Cutoff over Score Distribution -->
+          <div>
+            <svg viewBox="0 0 510 195" width="100%" height="136">
+              <defs>
+                <marker id="arr7b" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#333"/>
+                </marker>
+              </defs>
+              <!-- Shaded discarded left body -->
+              <path d="M 45 158 C 90 156, 130 56, 195 48 C 255 42, 300 104, 355 128 L 355 158 Z" fill="#EFEFEF"/>
+              <!-- Shaded surviving right tail E_cand -->
+              <path d="M 355 128 C 395 145, 430 155, 468 158 L 355 158 Z" fill="#D6E8FA"/>
+              <!-- Distribution Curve -->
+              <path d="M 45 158 C 90 156, 130 56, 195 48 C 255 42, 300 104, 355 128 C 395 145, 430 155, 468 158" fill="none" stroke="#222" stroke-width="1.8"/>
+              <!-- Axes -->
+              <line x1="35" y1="158" x2="35" y2="20" stroke="#333" stroke-width="1.3" marker-end="url(#arr7b)"/>
+              <text x="18" y="92" text-anchor="middle" font-family="STIX Two Text" font-size="13" font-weight="600" fill="#333" transform="rotate(-90 18 92)">Số câu</text>
+              <line x1="35" y1="158" x2="488" y2="158" stroke="#333" stroke-width="1.3" marker-end="url(#arr7b)"/>
+
+              <!-- Percentile Vertical Line -->
+              <line x1="355" y1="26" x2="355" y2="158" stroke="#B83227" stroke-width="1.6" stroke-dasharray="5 3"/>
+              <text x="355" y="18" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#B83227">Ngưỡng: top 10% điểm cao</text>
+
+              <text x="195" y="116" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="13.5" fill="#666">Loại bỏ (90% câu điểm thấp)</text>
+              <text x="415" y="118" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#2B6CB0">Giữ lại</text>
+              <text x="262" y="180" text-anchor="middle" font-family="STIX Two Text" font-size="13" font-weight="600" fill="#333">Điểm kép bge-m3 (thấp → cao)</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Section 4.2, Yun &amp; Kim (ACL 2026)</span>
+        <span>7 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="8">
+      <div class="sec-note">5. Mô hình &amp; phương pháp dự kiến</div>
+      <h1 class="title">Ba hạn chế của IterCOMP &amp; đề xuất BridgeCOMP</h1>
+
+      <div class="content" style="justify-content:center;">
+        <div class="cols-3" style="gap:24px; align-items:start;">
+          <!-- Improvement 1: Title-Anchored Prefixing -->
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <h2 class="sec-h2" style="font-size:18px;">1. Neo tiêu đề</h2>
+            <svg viewBox="0 0 330 165" width="100%" height="185">
+              <defs>
+                <marker id="arr13a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L10 5 L0 9 z" fill="#333"/>
+                </marker>
+              </defs>
+              <rect x="12" y="14" width="306" height="44" rx="7" fill="#FADBD8" stroke="#B83227" stroke-width="1.3"/>
+              <text x="165" y="34" text-anchor="middle" font-family="STIX Two Text" font-size="13.5" fill="#B83227">"<tspan font-weight="700" text-decoration="underline">Ông ấy</tspan> sinh năm 1915 tại làng Đại Hoàng."</text>
+              <text x="165" y="51" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#B83227">mất chủ thể khi tách rời đoạn văn</text>
+
+              <line x1="165" y1="60" x2="165" y2="92" stroke="#333" stroke-width="1.5" marker-end="url(#arr13a)"/>
+              <text x="174" y="80" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#555">+ tiêu đề/heading có sẵn</text>
+
+              <rect x="12" y="98" width="306" height="54" rx="7" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+              <text x="165" y="120" text-anchor="middle" font-family="STIX Two Text" font-size="13.5" fill="#1E3A24"><tspan font-weight="700" fill="#2B6CB0">[Nam Cao]</tspan> Ông ấy sinh năm 1915 tại...</text>
+              <text x="165" y="140" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#2D4F33">bảo toàn đồng tham chiếu cho bge-m3 &amp; Reader</text>
+            </svg>
+            <div style="font-size:13.5px; color:#444; line-height:1.45; text-align:center;">Thiếu tiêu đề tự lùi về IterCOMP</div>
+          </div>
+
+          <!-- Improvement 2: Adaptive Follow-up Cutoff (Left-skewed distribution consistent with Slide 8) -->
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <h2 class="sec-h2" style="font-size:18px;">2. Ngưỡng động từ vòng 2</h2>
+            <svg viewBox="0 0 330 165" width="100%" height="185">
+              <defs>
+                <marker id="arr13b" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#333"/>
+                </marker>
+              </defs>
+              <!-- Left high bulk (irrelevant sentences) -->
+              <path d="M 24 138 C 52 136, 68 24, 95 24 C 122 24, 148 96, 190 114 L 190 138 Z" fill="#EFEFEF"/>
+              <!-- Middle tail noise caught by fixed k=90 -->
+              <path d="M 190 138 L 190 114 C 215 124, 235 129, 255 131 L 255 138 Z" fill="#FADBD8"/>
+              <!-- Tiny right-tail target spike isolated by adaptive threshold -->
+              <path d="M 255 138 L 255 131 C 268 122, 276 116, 283 122 C 292 130, 298 136, 306 138 Z" fill="#D7EAD9"/>
+              <!-- Distribution outline -->
+              <path d="M 24 138 C 52 136, 68 24, 95 24 C 122 24, 148 96, 190 114 C 215 124, 235 129, 255 131 C 268 122, 276 116, 283 122 C 292 130, 298 136, 306 138" fill="none" stroke="#222" stroke-width="1.6"/>
+              <!-- Axes -->
+              <line x1="22" y1="138" x2="22" y2="14" stroke="#333" stroke-width="1.2" marker-end="url(#arr13b)"/>
+              <text x="11" y="78" text-anchor="middle" font-family="STIX Two Text" font-size="11.5" font-weight="600" fill="#333" transform="rotate(-90 11 78)">Số câu</text>
+              <line x1="22" y1="138" x2="318" y2="138" stroke="#333" stroke-width="1.2" marker-end="url(#arr13b)"/>
+
+              <!-- Fixed k=90 cuts into tail noise -->
+              <line x1="190" y1="52" x2="190" y2="138" stroke="#B83227" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="184" y="14" text-anchor="end" font-family="STIX Two Text" font-size="11.5" fill="#B83227">lọc cố định 10% (dính nhiễu)</text>
+
+              <!-- Adaptive threshold isolates thin right tail -->
+              <line x1="255" y1="22" x2="255" y2="138" stroke="#4B7F52" stroke-width="1.6"/>
+              <text x="262" y="16" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#4B7F52">ngưỡng động</text>
+              <text x="170" y="156" text-anchor="middle" font-family="STIX Two Text" font-size="11.5" font-weight="600" fill="#333">Điểm kép bge-m3 (thấp → cao)</text>
+            </svg>
+            <div style="font-size:13.5px; color:#444; line-height:1.45; text-align:center;">Vòng 2+: lọc <em>S</em> ≥ <em>μ</em> + <em>ασ</em> (kẹp 2 đến 5 câu)</div>
+          </div>
+
+          <!-- Improvement 3: Decoupled Probabilistic Gate (Gemini Decision 2) -->
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <h2 class="sec-h2" style="font-size:18px;">3. Cổng dừng (gemini-decision-2)</h2>
+            <svg viewBox="0 0 330 165" width="100%" height="185">
+              <text x="14" y="14" font-family="STIX Two Text" font-size="12.5" fill="#444">Chi phí điều phối, câu hỏi 3 vòng (USD / 1,000 câu)</text>
+              <text x="14" y="40" font-family="STIX Two Text" font-size="12.5" fill="#444">IterCOMP</text>
+              <rect x="96" y="27" width="186" height="20" rx="3" fill="#FADBD8" stroke="#B83227"/>
+              <text x="288" y="41" font-family="STIX Two Text" font-size="12.5" font-weight="700" fill="#B83227">0.74</text>
+              <text x="14" y="72" font-family="STIX Two Text" font-size="12.5" font-weight="700" fill="#4B7F52">BridgeCOMP</text>
+              <rect x="96" y="59" width="128" height="20" rx="3" fill="#D7EAD9" stroke="#4B7F52"/>
+              <text x="230" y="73" font-family="STIX Two Text" font-size="12.5" font-weight="700" fill="#4B7F52">0.51 (giảm 32%)</text>
+              <text x="14" y="104" font-family="STIX Two Text" font-size="12" fill="#444">2 vòng: giảm 51%, 5 vòng: giảm 17%</text>
+              <text x="14" y="124" font-family="STIX Two Text" font-size="12" fill="#B83227">Thiệt 6% nếu chạy hết 5 vòng vẫn chưa đủ</text>
+              <text x="14" y="150" font-family="STIX Two Text" font-style="italic" font-size="11" fill="#777">Giá công khai của Google, số vòng theo Table 4 của bài gốc</text>
+            </svg>
+            <div style="font-size:13.5px; color:#444; line-height:1.45; text-align:center;">Chấm đủ/chưa không sinh JSON; thiếu mới gọi LLM</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>8 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="9">
+      <div class="sec-note">5. Mô hình &amp; phương pháp dự kiến</div>
+      <h1 class="title">Các hệ thống đối chứng &amp; công cụ triển khai</h1>
+
+      <div class="content" style="justify-content:center; gap:14px;">
+        <table class="booktabs" style="font-size:14px;">
+          <thead>
+            <tr>
+              <th style="width:24%;">Hệ thống</th>
+              <th style="width:48%;">Cách hoạt động</th>
+              <th style="width:28%;">Vai trò so sánh</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Nguyên bản (Raw)</strong></td>
+              <td>Đưa nguyên 10 đến 20 đoạn vào Reader, không nén.</td>
+              <td>Mốc gốc (đo nhiễu &amp; token)</td>
+            </tr>
+            <tr>
+              <td><strong>2. Mức trần (Oracle)</strong></td>
+              <td>Chỉ đưa đúng câu/đoạn bằng chứng chuẩn theo nhãn gốc.</td>
+              <td>Giới hạn trên lý tưởng</td>
+            </tr>
+            <tr>
+              <td><strong>3. LLMLingua-2</strong></td>
+              <td>Nén 1 lượt cấp token ở cùng tỷ lệ nén với IterCOMP.</td>
+              <td>Đối chứng nén 1 lượt cấp token</td>
+            </tr>
+            <tr>
+              <td><strong>4. BGE-M3 một vòng</strong></td>
+              <td>Lọc bge-m3 1 lần theo câu hỏi gốc, tắt vòng lặp.</td>
+              <td>Đo riêng tác dụng của vòng lặp</td>
+            </tr>
+            <tr>
+              <td><strong>5. IterCOMP (tái lập)</strong></td>
+              <td>Cài lại bản ACL 2026: chấm điểm kép, lặp tối đa 5 vòng.</td>
+              <td>Đối thủ chính (EN &amp; VN)</td>
+            </tr>
+            <tr style="background:#F2F8F3;">
+              <td><strong style="color:#2D5E36;">6. BridgeCOMP (đề xuất)</strong></td>
+              <td>Thêm Neo tiêu đề, Ngưỡng động vòng 2+ và Cổng dừng.</td>
+              <td>Kiểm chứng F1, độ nén &amp; chi phí</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style="background:#F2F6FC; border:1.2px solid #C5D9F1; border-radius:8px; padding:9px 16px; font-size:13.8px; color:#1E3A5F; text-align:center;">
+          <strong>Tiêu chí so sánh chung:</strong>
+          <strong>EM</strong>, <strong>F1</strong> (cả 6 hệ thống) &nbsp;|&nbsp; <strong>Tỷ lệ nén</strong>, <strong>Chi phí &amp; số token</strong> (các hệ thống thực tế, mốc Nguyên bản = 100%)
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:20px;">
+          <div style="border-left:3px solid #64748B; padding-left:12px; font-size:13.3px; line-height:1.55; color:#333;">
+            <div style="font-weight:700; color:#222; margin-bottom:4px;">Xử lý &amp; chấm điểm câu</div>
+            <div>Chấm điểm câu: <strong style="color:#1E3A5F;">bge-m3</strong></div>
+            <div>Tách câu: <strong style="color:#1E3A5F;">NLTK</strong> (EN), <strong style="color:#1E3A5F;">underthesea</strong> (VN)</div>
+          </div>
+          <div style="border-left:3px solid #4B7F52; padding-left:12px; font-size:13.3px; line-height:1.55; color:#333;">
+            <div style="font-weight:700; color:#222; margin-bottom:4px;">Điều phối vòng lặp</div>
+            <div>LLM điều phối: <strong style="color:#1E3A5F;">Qwen3.5-4B</strong></div>
+            <div>Cổng dừng: <strong style="color:#1E3A5F;">gemini-decision-2</strong></div>
+          </div>
+          <div style="border-left:3px solid #2B6CB0; padding-left:12px; font-size:13.3px; line-height:1.55; color:#333;">
+            <div style="font-weight:700; color:#222; margin-bottom:4px;">Reader LLM (dùng chung)</div>
+            <div>Reader chính: <strong style="color:#1E3A5F;">Gemini 3.5 Flash-Lite</strong></div>
+            <div>Kiểm tra độ bền: <strong style="color:#1E3A5F;">Gemini 3.1 Flash-Lite</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>9 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="10">
+      <div class="sec-note">6. Kế hoạch thực nghiệm &amp; đánh giá</div>
+      <h1 class="title">Hệ thống độ đo tự động &amp; đánh giá bổ sung</h1>
+
+      <div class="content" style="justify-content:center; gap:6px;">
+        <div style="font-size:13.8px; color:#555; font-style:italic;">Ví dụ minh họa cách tính các độ đo (các con số bên dưới là ví dụ minh họa và ước tính, chưa phải kết quả thực nghiệm).</div>
+        <svg viewBox="0 0 1120 318" width="100%" height="316">
+          <defs><marker id="arr15" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333333"/></marker></defs>
+          <rect x="10" y="14" width="170" height="58" rx="8" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+          <text x="95.0" y="39" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Tài liệu gốc</text>
+          <text x="95.0" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">20 đoạn, 3,200 token</text>
+          <line x1="183" y1="43" x2="221" y2="43" stroke="#333" stroke-width="1.5" marker-end="url(#arr15)"/>
+          <rect x="225" y="14" width="150" height="58" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="300.0" y="39" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#1E3A24">Bộ nén</text>
+          <text x="300.0" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">IterCOMP / BridgeCOMP</text>
+          <line x1="378" y1="43" x2="426" y2="43" stroke="#333" stroke-width="1.5" marker-end="url(#arr15)"/>
+          <rect x="430" y="14" width="170" height="58" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="515.0" y="39" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#1E40AF">Prompt nén</text>
+          <text x="515.0" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">28 câu, 450 token</text>
+          <line x1="603" y1="43" x2="651" y2="43" stroke="#333" stroke-width="1.5" marker-end="url(#arr15)"/>
+          <rect x="655" y="14" width="130" height="58" rx="8" fill="#FDE68A" stroke="#B7791F" stroke-width="1.4"/>
+          <text x="720.0" y="39" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Reader</text>
+          <text x="720.0" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="10.5" fill="#444">Gemini 3.5 Flash-Lite</text>
+          <line x1="788" y1="43" x2="836" y2="43" stroke="#333" stroke-width="1.5" marker-end="url(#arr15)"/>
+          <rect x="840" y="14" width="270" height="58" rx="8" fill="#FADBD8" stroke="#B83227" stroke-width="1.4"/>
+          <text x="975.0" y="39" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#7A2018">Câu trả lời</text>
+          <text x="975.0" y="60" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">"Hà Nam"</text>
+          <line x1="515" y1="72" x2="515" y2="106" stroke="#2B6CB0" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr15)"/>
+          <text x="310" y="100" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E40AF">Đo trên prompt nén</text>
+          <line x1="975" y1="72" x2="975" y2="106" stroke="#B83227" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr15)"/>
+          <text x="867" y="100" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7A2018">Đo trên câu trả lời</text>
+          <rect x="36" y="112" width="172" height="88" rx="8" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="122.0" y="131" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">Tỷ lệ nén</text>
+          <text x="122.0" y="148" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#666">token giữ lại ÷ token gốc</text>
+          <text x="122.0" y="170" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">450 ÷ 3,200</text>
+          <text x="122.0" y="189" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">14%</text>
+          <rect x="222" y="112" width="176" height="88" rx="8" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="310.0" y="131" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">Độ phủ bằng chứng</text>
+          <text x="310.0" y="148" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#666">câu bằng chứng còn giữ</text>
+          <text x="310.0" y="170" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">giữ 3/3 câu cần thiết</text>
+          <text x="310.0" y="189" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">100%</text>
+          <rect x="412" y="112" width="176" height="88" rx="8" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="500.0" y="131" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">Đủ chuỗi suy luận</text>
+          <text x="500.0" y="148" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#666">2 người chấm tay: 0 / 1 / 2</text>
+          <text x="500.0" y="170" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">đủ cả 3 bước suy luận</text>
+          <text x="500.0" y="189" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#1E40AF">2 điểm</text>
+          <rect x="654" y="112" width="196" height="88" rx="8" fill="#FFFFFF" stroke="#B83227" stroke-width="1.4"/>
+          <text x="752.0" y="131" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#7A2018">EM và F1</text>
+          <text x="752.0" y="148" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#666">so từng chữ với đáp án</text>
+          <text x="752.0" y="170" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"Hà Nam" vs "tỉnh Hà Nam"</text>
+          <text x="752.0" y="189" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#7A2018">EM = 0, F1 = 0.8</text>
+          <rect x="864" y="112" width="216" height="88" rx="8" fill="#FFFFFF" stroke="#B83227" stroke-width="1.4"/>
+          <text x="972.0" y="131" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#7A2018">LLM chấm đúng/sai</text>
+          <text x="972.0" y="148" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12" fill="#666">LLM trọng tài đọc câu hỏi + đáp án</text>
+          <text x="972.0" y="170" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">Hà Nam = tỉnh Hà Nam</text>
+          <text x="972.0" y="189" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#7A2018">đúng</text>
+          <rect x="10" y="218" width="1100" height="56" rx="8" fill="#F6F6F6" stroke="#888" stroke-width="1.4"/>
+          <text x="30" y="241" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Chi phí &amp; độ trễ của cả hệ thống</text>
+          <text x="30" y="262" text-anchor="start" font-family="STIX Two Text" font-style="italic" font-size="13" fill="#666">số lời gọi LLM, tiền (USD / 1,000 câu), giây mỗi câu</text>
+          <text x="1090" y="241" text-anchor="end" font-family="STIX Two Text" font-size="13.5" fill="#222">Ước tính phần điều phối (3 vòng), IterCOMP: 0.74 USD / 1,000 câu</text>
+          <text x="1090" y="262" text-anchor="end" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#4B7F52">BridgeCOMP: 0.51 USD / 1,000 câu (đã tính Gate, giảm 32%)</text>
+          <text x="560" y="300" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-style="italic" font-size="13.5" fill="#B83227">EM chấm 0 dù "Hà Nam" là đúng, nên cần thêm LLM chấm và người chấm (100 câu, Cohen's kappa ≥ 0.75).</text>
+          </svg>
+
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>10 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="11">
+      <div class="sec-note">6. Kế hoạch thực nghiệm &amp; đánh giá</div>
+      <h1 class="title">4 kịch bản thực nghiệm &amp; kiểm chứng giả thuyết</h1>
+
+      <div class="content" style="justify-content:center; gap:26px;">
+        <div>
+          <div style="font-size:13px; font-weight:700; color:#555; text-transform:uppercase; letter-spacing:0.03em; margin-bottom:10px;">Giả thuyết cần kiểm chứng</div>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; font-size:13.8px; line-height:1.48; color:#222;">
+            <div style="border-left:3px solid #2B6CB0; padding-left:12px;">
+              <strong style="color:#2B6CB0;">H1 (Chất lượng):</strong> F1 của BridgeCOMP không thấp hơn IterCOMP ở cùng tỷ lệ nén.
+            </div>
+            <div style="border-left:3px solid #4B7F52; padding-left:12px;">
+              <strong style="color:#4B7F52;">H2 (Chi phí):</strong> Chi phí điều phối (tính cả Gate) giảm ít nhất 30%.
+            </div>
+            <div style="border-left:3px solid #C05621; padding-left:12px;">
+              <strong style="color:#C05621;">H3 (Liên ngôn ngữ):</strong> Khoảng cách F1 giữa tiếng Anh và tiếng Việt (HotpotQA với HotpotQA-VN) thu hẹp.
+            </div>
+          </div>
+        </div>
+
+        <table class="booktabs" style="font-size:13.8px; line-height:1.45;">
+          <thead>
+            <tr>
+              <th style="width:25%;">Kịch bản</th>
+              <th style="width:43%;">Thiết kế thực nghiệm</th>
+              <th style="width:32%;">Mục tiêu &amp; chỉ số</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong style="color:#2B6CB0;">Exp 1. Benchmark chính (EN &amp; VN)</strong></td>
+              <td>Chạy đủ 6 hệ thống trên Reader chính (<strong>Gemini 3.5 Flash-Lite</strong>); kiểm tra độ bền với <strong>Gemini 3.1 Flash-Lite</strong> trên MuSiQue.</td>
+              <td>Kiểm chứng <strong>H1, H3</strong> qua EM, F1, độ phủ bằng chứng và chênh lệch Anh/Việt.</td>
+            </tr>
+            <tr>
+              <td><strong style="color:#4B7F52;">Exp 2. So sánh ở cùng mức nén</strong></td>
+              <td>Thử các mức nén (giữ top 5% đến 25% câu) cho IterCOMP, ngưỡng động cho BridgeCOMP, khớp tỷ lệ cho LLMLingua-2.</td>
+              <td>Đối chiếu F1 công bằng khi các hệ thống giữ lại cùng lượng token.</td>
+            </tr>
+            <tr>
+              <td><strong style="color:#C05621;">Exp 3. Cắt bỏ thành phần (Ablation)</strong></td>
+              <td>Bóc tách riêng Neo tiêu đề, Ngưỡng động, điểm ngữ nghĩa/từ khóa; thử thay Gate bằng <strong>Qwen3.5-4B</strong> hoặc bỏ Gate.</td>
+              <td>Định lượng đóng góp riêng của từng cải tiến trong BridgeCOMP.</td>
+            </tr>
+            <tr>
+              <td><strong style="color:#B7791F;">Exp 4. Số bước &amp; chi phí toàn trình</strong></td>
+              <td>Tách kết quả theo câu 2, 3, 4 bước (MuSiQue); đo số vòng lặp, độ trễ và tổng chi phí toàn hệ thống.</td>
+              <td>Kiểm chứng <strong>H2</strong> (tính đủ Gate, câu hỏi phụ và Reader so với bản gốc).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>11 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="12">
+      <div class="sec-note">7. Kế hoạch phân tích kết quả</div>
+      <h1 class="title">Cây chẩn đoán 4 nhóm lỗi cho error analysis</h1>
+
+      <div class="content" style="justify-content:center;">
+        <svg viewBox="0 0 1120 355" width="100%" height="342">
+          <defs>
+            <marker id="arr17" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M0 1 L10 5 L0 9 z" fill="#333"/>
+            </marker>
+          </defs>
+
+          <!-- Root: Wrong Prediction -->
+          <rect x="445" y="6" width="230" height="40" rx="8" fill="#EFEFEF" stroke="#555" stroke-width="1.4"/>
+          <text x="560" y="31" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Câu trả lời sai</text>
+          <line x1="560" y1="46" x2="560" y2="68" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+
+          <!-- Node 1: Recall_evid = 1.0? -->
+          <rect x="375" y="74" width="370" height="42" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="560" y="100" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E40AF">Prompt nén có giữ đủ mọi câu bằng chứng?</text>
+
+          <!-- Yes -> Error 4 -->
+          <path d="M 745 95 L 935 95 L 935 154" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="840" y="86" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#4B7F52">Có (đủ bằng chứng)</text>
+
+          <rect x="805" y="160" width="265" height="90" rx="8" fill="#FDE68A" stroke="#B7791F" stroke-width="1.4"/>
+          <text x="937" y="186" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#222">Lỗi 4: Reader Reasoning Error</text>
+          <text x="937" y="208" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#444">Bộ nén làm đúng nhiệm vụ,</text>
+          <text x="937" y="228" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#444">nhưng Reader LLM suy luận nhầm.</text>
+
+          <!-- No -> Controller stopped early (h < H_max - 1)? -->
+          <path d="M 375 95 L 220 95 L 220 144" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="296" y="86" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#B83227">Không (thiếu hop)</text>
+
+          <rect x="65" y="150" width="310" height="42" rx="8" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="220" y="176" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.8" fill="#1E3A24">Controller dừng trước vòng cuối?</text>
+
+          <!-- Yes -> Error 1 -->
+          <path d="M 65 171 L 42 171 L 42 256" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="24" y="218" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#B83227">Có</text>
+
+          <rect x="14" y="262" width="225" height="76" rx="8" fill="#FADBD8" stroke="#B83227" stroke-width="1.4"/>
+          <text x="126" y="288" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#B83227">Lỗi 1: Premature Stop</text>
+          <text x="126" y="309" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">Gate/Controller báo đủ quá sớm</text>
+          <text x="126" y="327" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">khi chưa đủ bằng chứng.</text>
+
+          <!-- No -> Intermediate check: Follow-up q^(h) on target? -->
+          <line x1="375" y1="171" x2="442" y2="171" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="410" y="162" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#444">Không</text>
+
+          <rect x="448" y="150" width="290" height="42" rx="8" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="593" y="176" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E40AF">Truy vấn phụ có đúng hướng?</text>
+
+          <!-- On-target -> Error 2: Lost Bridge Entity -->
+          <path d="M 520 192 L 520 220 L 385 220 L 385 256" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="448" y="213" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#4B7F52">Đúng hướng</text>
+
+          <rect x="265" y="262" width="240" height="76" rx="8" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+          <text x="385" y="288" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7B341E">Lỗi 2: Lost Bridge Entity</text>
+          <text x="385" y="309" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">Câu bằng chứng (hop đầu / cầu nối)</text>
+          <text x="385" y="327" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">rơi dưới ngưỡng phân vị / động.</text>
+
+          <!-- Off-target -> Error 3: Off-target Follow-up -->
+          <line x1="665" y1="192" x2="665" y2="256" stroke="#333" stroke-width="1.5" marker-end="url(#arr17)"/>
+          <text x="706" y="226" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#B83227">Sai hướng</text>
+
+          <rect x="530" y="262" width="245" height="76" rx="8" fill="#FDE2C8" stroke="#C05621" stroke-width="1.4"/>
+          <text x="652" y="288" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7B341E">Lỗi 3: Off-target Follow-up</text>
+          <text x="652" y="309" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">Câu hỏi phụ đặt sai hướng,</text>
+          <text x="652" y="327" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#444">kéo thêm đoạn nhiễu ở bước sau.</text>
+        </svg>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>12 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="13">
+      <div class="sec-note">7. Kế hoạch phân tích kết quả</div>
+      <h1 class="title">So sánh chạy từng bước: IterCOMP và BridgeCOMP</h1>
+      <p class="lead" style="margin-bottom:2px; font-size:14.5px;">Câu hỏi: <em>"Năm tác giả truyện ngắn 'Chí Phèo' ra đời, quê ông thuộc tỉnh nào?"</em> (đầu vào: 20 đoạn, ~118 câu → đáp án: <strong>Hà Nam</strong>)</p>
+
+      <div class="content" style="justify-content:center; gap:2px;">
+        <div style="font-size:14px; font-weight:700; color:#7A2018;">A. IterCOMP (bài gốc): 28 câu, 450 token, 0.74 USD / 1,000 câu</div>
+        <svg viewBox="0 0 1120 244" width="100%" height="206">
+          <defs><marker id="arrT" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333333"/></marker></defs>
+          <rect x="10" y="32" width="120" height="52" rx="7" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="70" y="54" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E40AF">Câu hỏi gốc</text>
+          <text x="70" y="73" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">"Chí Phèo"…</text>
+          <path d="M 132 58 L 150 58" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+
+          <text x="265" y="16" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 1</text>
+          <rect x="155" y="24" width="220" height="68" rx="10" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+          <text x="265" y="45" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Lọc: +12 câu</text>
+          <text x="265" y="65" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">có câu "Chí Phèo … Nam Cao"</text>
+          <text x="265" y="83" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#B83227">11/12 câu là nhiễu</text>
+          <path d="M 265 92 L 265 111" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <rect x="155" y="114" width="220" height="54" rx="10" fill="#FADBD8" stroke="#B83227" stroke-width="1.4"/>
+          <text x="265" y="136" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7A2018">LLM viết JSON</text>
+          <text x="265" y="157" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"unanswerable"</text>
+          <path d="M 375 141 L 400 141 L 400 58 L 423 58" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <text x="265" y="188" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-style="italic" font-size="13" fill="#C05621">hỏi: "Nam Cao sinh ra ở đâu?"</text>
+
+          <text x="535" y="16" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 2</text>
+          <rect x="425" y="24" width="220" height="68" rx="10" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+          <text x="535" y="45" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Lọc: +9 câu</text>
+          <text x="535" y="65" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"Ông sinh năm 1915 …"</text>
+          <text x="535" y="83" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#B83227">mở đầu bằng "Ông", điểm thấp</text>
+          <path d="M 535 92 L 535 111" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <rect x="425" y="114" width="220" height="54" rx="10" fill="#FADBD8" stroke="#B83227" stroke-width="1.4"/>
+          <text x="535" y="136" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#7A2018">LLM viết JSON</text>
+          <text x="535" y="157" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"unanswerable"</text>
+          <path d="M 645 141 L 670 141 L 670 58 L 693 58" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <text x="535" y="188" text-anchor="middle" font-family="STIX Two Text" font-weight="600" font-style="italic" font-size="13" fill="#C05621">hỏi: "Năm 1915, Lý Nhân thuộc tỉnh nào?"</text>
+
+          <text x="805" y="16" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 3</text>
+          <rect x="695" y="24" width="220" height="68" rx="10" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+          <text x="805" y="45" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Lọc: +7 câu</text>
+          <text x="805" y="65" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"Huyện Lý Nhân … tỉnh Hà Nam"</text>
+          <text x="805" y="83" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#666">ngưỡng 10% cố định</text>
+          <path d="M 805 92 L 805 111" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <rect x="695" y="114" width="220" height="54" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="805" y="136" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E3A24">LLM viết JSON</text>
+          <text x="805" y="157" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13" fill="#1E3A24">"answerable", dừng</text>
+
+          <text x="10" y="229" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-style="italic" font-size="13.5" fill="#222">Bằng chứng tích lũy:</text>
+          <line x1="150" y1="224" x2="1032" y2="224" stroke="#333" stroke-width="1.6"/>
+          <rect x="217" y="210" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#888" stroke-width="1.4"/>
+          <text x="265" y="229" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">12 câu</text>
+          <rect x="487" y="210" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#888" stroke-width="1.4"/>
+          <text x="535" y="229" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">21 câu</text>
+          <rect x="757" y="210" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#888" stroke-width="1.4"/>
+          <text x="805" y="229" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">28 câu</text>
+          <path d="M 1032 224 L 1032 212" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <path d="M 915 141 L 957 141" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arrT)"/>
+          <rect x="960" y="76" width="150" height="132" rx="8" fill="#FDE68A" stroke="#B7791F" stroke-width="1.4"/>
+          <text x="1035" y="99" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#222">Reader</text>
+          <text x="1035" y="121" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">28 câu, 450 token</text>
+          <text x="1035" y="141" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">0.74 USD / 1,000 câu</text>
+          <text x="1035" y="188" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="18" fill="#4B7F52">"Hà Nam"</text>
+        </svg>
+
+        <div style="font-size:14px; font-weight:700; color:#1E3A24; margin-top:2px;">B. BridgeCOMP (đề xuất): 17 câu, 300 token, 0.51 USD / 1,000 câu (đã tính Gate)</div>
+        <svg viewBox="0 0 1120 280" width="100%" height="236">
+          <defs><marker id="arr19" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#333333"/></marker></defs>
+          <rect x="10" y="50" width="120" height="52" rx="7" fill="#D6E8FA" stroke="#2B6CB0" stroke-width="1.4"/>
+          <text x="70" y="72" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14" fill="#1E40AF">Câu hỏi gốc</text>
+          <text x="70" y="91" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#444">"Chí Phèo"…</text>
+          <path d="M 132 76 L 150 76" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+
+          <text x="265" y="14" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 1</text>
+          <rect x="155" y="43" width="220" height="68" rx="10" fill="#EFEFEF" stroke="#888" stroke-width="1.4"/>
+          <text x="265" y="69" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Lọc: +12 câu</text>
+          <text x="265" y="90" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">có câu "Chí Phèo … Nam Cao"</text>
+          <path d="M 265 111 L 265 125" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="155" y="128" width="220" height="60" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="265" y="147" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E3A24">Gemini Decision 2 (Gate)</text>
+          <text x="265" y="164" text-anchor="middle" font-family="STIX Two Text" font-size="12" fill="#1E40AF">đầu vào: câu hỏi gốc + 12 câu</text>
+          <text x="265" y="181" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#1E3A24">chưa đủ, cần câu hỏi phụ</text>
+          <path d="M 265 188 L 265 200" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="165" y="202" width="200" height="38" rx="7" fill="#FEEBC8" stroke="#C05621" stroke-width="1.4"/>
+          <text x="265" y="218" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#9C4221">Câu hỏi phụ (LLM viết)</text>
+          <text x="265" y="234" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#222">"Nam Cao sinh ra ở đâu?"</text>
+          <path d="M 365 221 L 400 221 L 400 76 L 423 76" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arr19)"/>
+
+          <text x="535" y="14" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 2</text>
+          <rect x="427" y="21" width="124" height="18" rx="9" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.2"/><text x="489.0" y="33.5" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#2F6B3B">giữ bằng chứng vòng 1</text><rect x="563" y="21" width="80" height="18" rx="9" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.2"/><text x="603.0" y="33.5" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#2F6B3B">ngưỡng động</text>
+          <rect x="425" y="43" width="220" height="68" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="535" y="64" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#1E3A24">Lọc: chỉ +3 câu</text>
+          <text x="535" y="84" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"[Nam Cao] Ông sinh năm 1915 …"</text>
+          <text x="535" y="102" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#2F6B3B">có tên đoạn nên điểm cao</text>
+          <path d="M 535 111 L 535 125" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="425" y="128" width="220" height="60" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="535" y="147" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E3A24">Gemini Decision 2 (Gate)</text>
+          <text x="535" y="164" text-anchor="middle" font-family="STIX Two Text" font-size="12" fill="#1E40AF">đầu vào: câu hỏi gốc + 15 câu</text>
+          <text x="535" y="181" text-anchor="middle" font-family="STIX Two Text" font-size="12.5" fill="#1E3A24">chưa đủ, cần câu hỏi phụ</text>
+          <path d="M 535 188 L 535 200" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="435" y="202" width="200" height="38" rx="7" fill="#FEEBC8" stroke="#C05621" stroke-width="1.4"/>
+          <text x="535" y="218" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12" fill="#9C4221">Câu hỏi phụ (LLM viết)</text>
+          <text x="535" y="234" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#222">"Năm 1915, Lý Nhân thuộc tỉnh nào?"</text>
+          <path d="M 635 221 L 670 221 L 670 76 L 693 76" fill="none" stroke="#C05621" stroke-width="1.5" marker-end="url(#arr19)"/>
+
+          <text x="805" y="14" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#222">Vòng 3</text>
+          <rect x="697" y="21" width="134" height="18" rx="9" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.2"/><text x="764.0" y="33.5" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#2F6B3B">giữ bằng chứng vòng 1, 2</text><rect x="833" y="21" width="80" height="18" rx="9" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.2"/><text x="873.0" y="33.5" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="11.5" fill="#2F6B3B">ngưỡng động</text>
+          <rect x="695" y="43" width="220" height="68" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="805" y="64" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="15" fill="#1E3A24">Lọc: chỉ +2 câu</text>
+          <text x="805" y="84" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">"Huyện Lý Nhân … tỉnh Hà Nam"</text>
+          <text x="805" y="102" text-anchor="middle" font-family="STIX Two Text" font-style="italic" font-size="12.5" fill="#2F6B3B">chỉ lấy câu nổi bật</text>
+          <path d="M 805 111 L 805 125" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="695" y="128" width="220" height="60" rx="10" fill="#D7EAD9" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="805" y="147" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#1E3A24">Gemini Decision 2 (Gate)</text>
+          <text x="805" y="164" text-anchor="middle" font-family="STIX Two Text" font-size="12" fill="#1E40AF">đầu vào: câu hỏi gốc + 17 câu</text>
+          <text x="805" y="181" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="12.5" fill="#1E3A24">đủ thì dừng, không gọi LLM</text>
+
+          <path d="M 915 158 L 957 158" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+          <rect x="960" y="96" width="150" height="146" rx="8" fill="#FDE68A" stroke="#B7791F" stroke-width="1.4"/>
+          <text x="1035" y="120" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="14.5" fill="#222">Reader</text>
+          <text x="1035" y="142" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">17 câu, 300 token</text>
+          <text x="1035" y="161" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">0.51 USD / 1,000 câu</text>
+          <text x="1035" y="179" text-anchor="middle" font-family="STIX Two Text" font-size="13" fill="#222">(đã tính 3 lần Gate)</text>
+          <text x="1035" y="222" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="18" fill="#4B7F52">"Hà Nam"</text>
+
+          <text x="10" y="267" text-anchor="start" font-family="STIX Two Text" font-weight="700" font-style="italic" font-size="13.5" fill="#222">Bằng chứng tích lũy:</text>
+          <line x1="150" y1="262" x2="1035" y2="262" stroke="#333" stroke-width="1.6"/>
+          <rect x="217" y="248" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="265" y="267" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">12 câu</text>
+          <rect x="487" y="248" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="535" y="267" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">15 câu</text>
+          <rect x="757" y="248" width="96" height="28" rx="14" fill="#FFFFFF" stroke="#4B7F52" stroke-width="1.4"/>
+          <text x="805" y="267" text-anchor="middle" font-family="STIX Two Text" font-weight="700" font-size="13.5" fill="#222">17 câu</text>
+          <path d="M 1035 262 L 1035 246" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#arr19)"/>
+        </svg>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>13 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="14">
+      <div class="sec-note">8. Tóm tắt &amp; hướng phát triển</div>
+      <h1 class="title">Tóm tắt đề xuất &amp; hướng phát triển</h1>
+
+      <div class="content" style="justify-content:flex-start; gap:10px;">
+        <table class="booktabs" style="font-size:14px;">
+          <thead>
+            <tr><th style="width:17%;">Chỗ thay đổi</th><th style="width:27%;">IterCOMP (bài gốc)</th><th style="width:27%;">BridgeCOMP (đề xuất)</th><th>Ví dụ</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>1. Câu đem chấm điểm</strong></td><td>câu đứng một mình, có thể mở đầu bằng "Ông", "Nó"</td><td>gắn thêm tên đoạn văn vào đầu câu</td><td><em>"Ông sinh năm 1915…"</em> thành <em>"[Nam Cao] Ông sinh năm 1915…"</em></td></tr>
+            <tr><td><strong>2. Số câu thêm từ vòng 2</strong></td><td>luôn lấy thêm khoảng 10%</td><td>chỉ lấy câu nổi bật, 2 đến 5 câu</td><td>vòng 2: thêm 3 câu thay vì 9</td></tr>
+            <tr><td><strong>3. Quyết định dừng</strong></td><td>LLM viết JSON ở mọi vòng</td><td>Gate chỉ chấm "đủ chưa"; LLM chỉ viết câu hỏi phụ khi cần</td><td>0.51 thay vì 0.74 USD / 1,000 câu</td></tr>
+            <tr><td><strong>Kết quả ví dụ</strong></td><td>28 câu, 450 token</td><td>17 câu, 300 token</td><td>cùng đáp án "Hà Nam"</td></tr>
+          </tbody>
+        </table>
+
+        <p style="margin:6px 0 0 0; font-size:14.5px; color:#333;"><strong>Cần kiểm chứng:</strong> prompt ngắn hơn và chi phí điều phối thấp hơn mà F1 không giảm, trên cả tiếng Anh và tiếng Việt (Exp 1 đến 4, slide 11).</p>
+
+        <div style="margin-top:6px;">
+          <h2 class="sec-h2" style="font-size:16px; margin-bottom:8px;">Hướng phát triển sau đồ án</h2>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:14px; font-size:13.2px; line-height:1.42;">
+            <div style="background:#F4FAF5; border:1.3px solid #4B7F52; border-radius:10px; padding:11px 14px;">
+              <div style="font-weight:700; color:#4B7F52; margin-bottom:4px;">1. Bộ dừng nhẹ tự huấn luyện</div>
+              <div style="color:#333;">Thay API đóng (Gate) bằng bộ phân loại nhẹ trên đặc trưng điểm kép để chủ động chi phí và độ trễ.</div>
+            </div>
+            <div style="background:#EAF3FD; border:1.3px solid #2B6CB0; border-radius:10px; padding:11px 14px;">
+              <div style="font-weight:700; color:#2B6CB0; margin-bottom:4px;">2. Dữ liệu tiếng Việt chuyên miền</div>
+              <div style="color:#333;">Mở rộng sang hỏi đáp nhiều bước trên văn bản luật, y tế tiếng Việt (giảm phụ thuộc dữ liệu dịch máy).</div>
+            </div>
+            <div style="background:#FEF6DA; border:1.3px solid #B7791F; border-radius:10px; padding:11px 14px;">
+              <div style="font-weight:700; color:#B7791F; margin-bottom:4px;">3. Nén ngữ cảnh cho AI agent dài phiên</div>
+              <div style="color:#333;">Áp dụng cơ chế neo ngữ cảnh và chọn lọc bằng chứng vào bài toán tự nén (compaction) ở phiên hội thoại dài.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>14 / 15</span>
+      </div>
+    </section>
+
+    <section class="slide" data-slide="15">
+      <div class="sec-note">9. Tài liệu tham khảo</div>
+      <h1 class="title">Tài liệu tham khảo</h1>
+      <p class="lead" style="margin-bottom:12px; font-size:14.5px;">Các bài báo, bộ dữ liệu và công cụ được trích dẫn trong bài trình bày (số liệu đối chứng ở Tables 3, 6 lấy từ Yun &amp; Kim [1]).</p>
+
+      <div class="content" style="justify-content:flex-start;">
+        <div class="cols-2" style="font-size:11.6px; line-height:1.4; gap:30px;">
+          <div style="display:flex; flex-direction:column; gap:5px;">
+            <div><strong>[1]</strong> Yun, J., &amp; Kim, Y. (2026). <em>IterCOMP: Reasoning-aware Adaptive Prompt Compression for Multi-hop Question Answering.</em> ACL 2026 (<span style="color:#555;">2026.acl-long.1559</span>).</div>
+            <div><strong>[2]</strong> Liu, N. F., et al. (2024). <em>Lost in the Middle: How Language Models Use Long Contexts.</em> TACL, 12:157-173.</div>
+            <div><strong>[3]</strong> Chroma Research (2025). <em>Context Rot: How Increasing Input Tokens Impacts LLM Performance.</em> Technical Report.</div>
+            <div><strong>[4]</strong> Jiang, H., et al. (2024). <em>LongLLMLingua: Accelerating and Enhancing LLMs in Long Context Scenarios via Prompt Compression.</em> ACL 2024.</div>
+            <div><strong>[5]</strong> Pan, Z., et al. (2024). <em>LLMLingua-2: Data Distillation for Efficient Prompt Compression.</em> Findings of ACL 2024 (<span style="color:#555;">github.com/microsoft/LLMLingua</span>).</div>
+            <div><strong>[6]</strong> Xu, F., et al. (2024). <em>RECOMP: Improving Retrieval-Augmented LMs with Context Compression.</em> ICLR 2024.</div>
+            <div><strong>[7]</strong> Li, Z., Su, Y., &amp; Collier, N. (2025). <em>500xCompressor: Generalized Prompt Compression for LLMs.</em> ACL 2025 (<span style="color:#555;">2025.acl-long.1219</span>).</div>
+            <div><strong>[8]</strong> Chen, J., et al. (2024). <em>BGE M3-Embedding: Multi-Lingual Text Embeddings.</em> arXiv:2402.03216 (<span style="color:#555;">github.com/FlagOpen/FlagEmbedding</span>).</div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:5px;">
+            <div><strong>[9]</strong> Trivedi, H., et al. (2022). <em>MuSiQue: Multihop Questions via Single-hop Question Composition.</em> TACL, 10:539-554.</div>
+            <div><strong>[10]</strong> Ho, X., et al. (2020). <em>Constructing A Multi-hop QA Dataset (2WikiMultiHopQA).</em> COLING 2020.</div>
+            <div><strong>[11]</strong> Yang, Z., et al. (2018). <em>HotpotQA: A Dataset for Diverse, Explainable Multi-hop QA.</em> EMNLP 2018.</div>
+            <div><strong>[12]</strong> Le, K., et al. (2022). <em>VIMQA: A Vietnamese Dataset for Advanced Reasoning and Explainable Multi-hop QA.</em> LREC 2022 (<span style="color:#555;">nguyenlab/vimqa</span>).</div>
+            <div><strong>[13]</strong> GreenNode AI / VN-MTEB (2025). <em>HotpotQA-VN</em> (<span style="color:#555;">GreenNode/nano-hotpotqa-vn</span>).</div>
+            <div><strong>[14]</strong> Underthesea NLP. <em>Vietnamese NLP Toolkit</em> (<span style="color:#555;">github.com/undertheseanlp/underthesea</span>).</div>
+            <div><strong>[15]</strong> Google DeepMind (2026). <em>Gemini Decision 2 &amp; Gemini Decisions API.</em> Google AI Studio.</div>
+            <div><strong>[16]</strong> Anthropic (2026). <em>Claude Code Documentation: Context Management and Auto-Compaction.</em></div>
+          </div>
+        </div>
+
+        <div style="margin-top:auto; text-align:center; font-size:17px; font-weight:600; color:#222; padding-top:8px;">Cảm ơn thầy cô và các bạn đã lắng nghe.</div>
+      </div>
+
+      <div class="page-num">
+        <span>LM10: Prompt Compression for Multi-Step QA</span>
+        <span>15 / 15</span>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Minimal Presenter Controls (Hidden when printing) -->
+  <div id="presenter-bar" aria-label="Điều khiển trình chiếu">
+    <button id="btn-prev" title="Slide trước (←)">◀</button>
+    <span id="slide-counter">01 / 17</span>
+    <button id="btn-next" title="Slide sau (→)">▶</button>
+    <button id="btn-grid" title="Xem lưới tất cả slide (G)">Lưới (G)</button>
+    <button id="btn-print" class="primary" title="Xuất PDF 16:9">Lưu PDF / Print</button>
+  </div>
+
+  <script>
+    (function () {
+      function initMath() {
+        if (typeof renderMathInElement === "function") {
+          renderMathInElement(document.body, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false }
+            ],
+            throwOnError: false
+          });
+        }
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initMath);
+      } else {
+        initMath();
+      }
+
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const total = slides.length;
+      const counterEl = document.getElementById("slide-counter");
+      const btnPrev = document.getElementById("btn-prev");
+      const btnNext = document.getElementById("btn-next");
+      const btnGrid = document.getElementById("btn-grid");
+      const btnPrint = document.getElementById("btn-print");
+
+      let current = 0;
+
+      function pad(n) { return String(n).padStart(2, "0"); }
+
+      function scaleCurrentSlide() {
+        if (document.body.classList.contains("grid-mode")) {
+          slides.forEach((s) => (s.style.transform = ""));
+          return;
+        }
+        const scaleX = (window.innerWidth - 28) / 1280;
+        const scaleY = (window.innerHeight - 28) / 720;
+        const scale = Math.min(scaleX, scaleY, 1.35);
+        slides[current].style.transform = `scale(${scale})`;
+      }
+
+      function showSlide(index) {
+        current = Math.max(0, Math.min(total - 1, index));
+        slides.forEach((s, i) => s.classList.toggle("active", i === current));
+        counterEl.textContent = `${pad(current + 1)} / ${pad(total)}`;
+        scaleCurrentSlide();
+      }
+
+      function toggleGrid(force) {
+        const enable = typeof force === "boolean" ? force : !document.body.classList.contains("grid-mode");
+        document.body.classList.toggle("grid-mode", enable);
+        btnGrid.textContent = enable ? "Trình chiếu (G)" : "Lưới (G)";
+        scaleCurrentSlide();
+      }
+
+      btnPrev.addEventListener("click", () => showSlide(current - 1));
+      btnNext.addEventListener("click", () => showSlide(current + 1));
+      btnGrid.addEventListener("click", () => toggleGrid());
+      btnPrint.addEventListener("click", () => window.print());
+
+      slides.forEach((slide, idx) => {
+        slide.addEventListener("click", () => {
+          if (document.body.classList.contains("grid-mode")) {
+            toggleGrid(false);
+            showSlide(idx);
+          }
+        });
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !document.body.classList.contains("grid-mode"))) {
+          e.preventDefault();
+          showSlide(current + 1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          showSlide(current - 1);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          showSlide(0);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          showSlide(total - 1);
+        } else if (e.key.toLowerCase() === "g") {
+          e.preventDefault();
+          toggleGrid();
+        }
+      });
+
+      window.addEventListener("resize", scaleCurrentSlide);
+      showSlide(0);
+    })();
+  </script>
+</body>
+</html>
