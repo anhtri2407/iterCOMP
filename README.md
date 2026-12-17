@@ -46,10 +46,10 @@ MuSiQue: dữ liệu là JSONL chính thức `musique_ans_v1.0_dev`; script tả
 
 ### VIMQA (Parquet)
 
-Tải [nguyenlab/vimqa](https://huggingface.co/datasets/nguyenlab/vimqa) về thư mục `vimqa/` (dataset không được commit vào repository). Có thể đọc trực tiếp split Parquet, không cần chuyển sang JSON:
+Tải [nguyenlab/vimqa](https://huggingface.co/datasets/nguyenlab/vimqa) về thư mục `data/vimqa/` (`data/` được Git bỏ qua, không commit dataset). Có thể đọc trực tiếp split Parquet, không cần chuyển sang JSON:
 
 ```bash
-uv run python scripts/run.py --dataset vimqa --data vimqa/data/validation-00000-of-00001.parquet --method raw --limit 10 --sample --seed 42 --output outputs/vimqa_raw.jsonl
+uv run python scripts/run.py --dataset vimqa --data data/vimqa/data/validation-00000-of-00001.parquet --method raw --limit 10 --sample --seed 42 --output outputs/vimqa_raw.jsonl
 ```
 
 Lệnh này gọi Gemini và có thể phát sinh phí. Thư mục `data` là cấu hình distractor; `gold_only` chỉ gồm các đoạn hỗ trợ, nên cần ghi rõ cấu hình và split khi báo cáo. Loader giữ thứ tự, tiêu đề và ranh giới câu có sẵn; oracle dùng toàn bộ đoạn có title trong `supporting_facts`, không chỉ câu được đánh dấu. Không có question decomposition nên `hops` để trống. Percentile mặc định 90 cho VIMQA là lựa chọn của dự án, không phải giá trị được paper xác nhận. EM/F1 hiện dùng phép chuẩn hóa và tách token theo khoảng trắng chung cho các dataset, bao gồm loại bỏ mạo từ tiếng Anh; chưa được điều chỉnh hay xác thực riêng cho tiếng Việt.
