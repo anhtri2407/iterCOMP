@@ -62,7 +62,26 @@ Kết quả được ghi từng mẫu vào JSONL. Nếu chạy gián đoạn, ch
 
 `--weight` mặc định 0.6, `--max-iterations` mặc định 5. Ngưỡng percentile mặc định 90 cho MuSiQue/HotpotQA và 85 cho 2Wiki, theo paper; thay bằng `--percentile`. Kết quả gồm câu trả lời, gold answers, EM/F1, các câu được chọn, câu hỏi phụ và phán đoán theo từng vòng, thời gian, số lần gọi API và token usage Gemini trả về.
 
-`scripts/evaluate.py` báo EM/F1 dưới dạng phần trăm, tỷ lệ tổng token ngữ cảnh nén/tổng token gốc, trung bình tỷ lệ từng mẫu, thời gian, số vòng và tổng usage. Token nén được đếm bằng tokenizer BGE-M3 như một **ước lượng nhất quán**, không phải số token Gemini tính phí. API usage bao gồm controller và reader của các request thành công có metadata; retry lỗi có thể không được thống kê. Thời gian là end-to-end cho từng mẫu, không bao gồm tải model, và chưa suy ra chi phí tiền thực tế.
+`scripts/evaluate.py` báo EM/F1, token input thực tế của reader theo Gemini (`reader_input_tokens`), tổng usage toàn hệ thống, thời gian và số vòng. Để đo tỷ lệ token gửi reader, chạy `raw` và phương pháp cần so sánh trên cùng mẫu, cùng reader và cùng prompt, rồi dùng:
+
+```bash
+uv run python scripts/evaluate.py outputs/vimqa_itercomp.jsonl --baseline-raw outputs/vimqa_raw.jsonl
+```
+
+Báo cáo so sánh tổng input token reader giữa các mẫu tương ứng, bao gồm cả chỉ dẫn và câu hỏi, không chỉ context. Kết quả cũ hoặc response thiếu metadata không có `reader_usage` và cần chạy lại để so sánh. Tỷ lệ token context theo BGE-M3 vẫn được lưu để tham khảo, không phải tỷ lệ token Gemini reader. Tổng API usage bao gồm controller, gate và reader của các request thành công có metadata; retry lỗi có thể không được thống kê. Thời gian là end-to-end cho từng mẫu, không bao gồm tải model; chưa tính chi phí USD, độ phủ bằng chứng cấp câu, LLM trọng tài hay đánh giá thủ công chuỗi suy luận.
+
+### Bộ benchmark theo slide
+
+| Chỉ số | Trạng thái và cách đo |
+|---|---|
+| Answer EM/F1 | Đã có; chuẩn hóa chung chưa được xác thực riêng cho tiếng Việt. |
+| Token input reader và tỷ lệ so với `raw` | Đã có theo metadata Gemini; so sánh các mẫu tương ứng với cùng reader và prompt. `reader_input_reduction_percent = 100 × (1 − token phương pháp / token raw)`. |
+| Token API, số lượt gọi, độ trễ, số vòng | Đã có tổng usage toàn hệ thống và thời gian trung bình; API không đảm bảo metadata cho mọi request, retry lỗi có thể không được thống kê. |
+| Độ phủ supporting facts cấp câu, EM/F1 supporting facts và joint | Chưa có; nhãn hỗ trợ hiện được lưu ở cấp đoạn, không dùng thay gold cấp câu. |
+| Chi phí USD/1.000 câu | Chưa có; không suy ra từ token BGE-M3 hoặc giá minh họa trong slide. |
+| LLM trọng tài, đánh giá thủ công chuỗi suy luận và Cohen's kappa | Chưa có. |
+
+Không so sánh các tỷ lệ nếu thay prompt reader, model, split hoặc tập mẫu. Khi báo cáo ghi rõ cấu hình distractor/gold-only, split, seed, phương pháp, model, prompt và cách tính. `oracle` là mốc dùng toàn bộ đoạn hỗ trợ. `single` là baseline tự xây dựng, không phải RECOMP; LLMLingua-2 chưa được tích hợp.
 
 MuSiQue: dữ liệu là JSONL chính thức `musique_ans_v1.0_dev`; script tải một bản mirror có kiểm tra SHA-256. Ngoài ra hỗ trợ file JSON gốc HotpotQA distractor dev và 2WikiMultiHopQA có các trường `context`, `supporting_facts`, `question`, `answer`, `_id`; cung cấp qua `--dataset hotpotqa` hoặc `--dataset 2wiki` và `--data <path>`. Dùng cùng tập câu hỏi và cùng reader khi so sánh. Oracle chọn theo **tài liệu hỗ trợ**, không chỉ riêng câu hỗ trợ.
 

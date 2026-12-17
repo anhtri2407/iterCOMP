@@ -106,6 +106,37 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(llm.usage['input_tokens'], 20)
         self.assertEqual(llm.client.decisions.create.call_args.kwargs['model'], 'gemini-decision-2')
 
+    def test_reader_usage_excludes_controller_calls(self):
+        llm = Gemini.__new__(Gemini)
+        llm.reader_model, llm.controller_model, llm.temperature, llm.retries = 'reader', 'controller', 0, 0
+        llm.usage = dict(calls=0, input_tokens=0, output_tokens=0, thought_tokens=0)
+        llm.types = SimpleNamespace(GenerateContentConfig=lambda **kwargs: kwargs)
+        def response(text, tokens):
+            return SimpleNamespace(text=text, usage_metadata=SimpleNamespace(
+                prompt_token_count=tokens, candidates_token_count=2, thoughts_token_count=0))
+        llm.client = SimpleNamespace(models=SimpleNamespace(generate_content=Mock(side_effect=[
+            response('{"answerable": true, "follow_up_question": ""}', 90),
+            response('{"answer": "Paris"}', 30)])))
+        result = run_example(parse_record(fixture(), 'musique'), 'itercomp', llm, FakeRetriever())
+        self.assertEqual(result['usage']['input_tokens'], 120)
+        self.assertEqual(result['reader_usage']['input_tokens'], 30)
+
+    def test_reader_token_comparison_requires_matching_examples(self):
+        from scripts.evaluate import compare_reader_tokens
+        config = {'dataset': 'vimqa', 'data_sha256': 'hash', 'reader_model': 'reader'}
+        row = {'id': '1', 'question': '?', 'method': 'raw', 'config': config,
+               'reader_usage': {'input_tokens': 100}}
+        compressed = dict(row, method='single', reader_usage={'input_tokens': 40})
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / 'raw.jsonl'
+            result = Path(directory) / 'result.jsonl'
+            raw.write_text(json.dumps(row) + '\n')
+            result.write_text(json.dumps(compressed) + '\n')
+            self.assertEqual(compare_reader_tokens(result, raw)['reader_input_reduction_percent'], 60)
+            result.write_text(json.dumps(dict(compressed, id='2')) + '\n')
+            with self.assertRaises(ValueError):
+                compare_reader_tokens(result, raw)
+
     def test_iterative_accumulation_and_early_stop(self):
         example = parse_record(fixture(), 'musique')
         result = run_example(example, 'itercomp', FakeGemini(), FakeRetriever())
